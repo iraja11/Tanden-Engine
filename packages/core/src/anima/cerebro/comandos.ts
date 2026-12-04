@@ -148,6 +148,8 @@ export function prepararQuando(texto: string, now: number): string {
   let s = ` ${texto} `
     .replace(/\s(?:na|no)\s+(?:minha\s+|meu\s+)?(?:agenda|calend[aá]rio)\b/gi, ' ')
     .replace(/\s(?:pra|para|pro)\s+(?=(?:hoje|amanh[ãa]|depois|segunda|ter[çc]a|quarta|quinta|sexta|s[áa]bado|domingo|dia|semana|o dia|\d))/gi, ' ')
+    // "na próxima terça", "no sábado", "nesta sexta": a preposição não é do título
+    .replace(/\s(?:pra|para|pro|na|no|nesta|neste|nessa|nesse|até|ate)\s+(?=(?:pr[óo]xim[oa]|segunda|ter[çc]a|quarta|quinta|sexta|s[áa]bado|domingo|semana que vem)\b)/gi, ' ')
     .replace(/\s(?:o dia|no dia)\s+(?=\d)/gi, ' dia ');
   // "dia 3 de dezembro" / "dia 20" → data com barra (o leitor da agenda entende "20/11")
   s = s.replace(/\sdia\s+(\d{1,2})(?:\s+de\s+([a-zç]+))?(?![\d/:h])/gi, (m, d: string, mes?: string) => {
@@ -168,6 +170,8 @@ function evento(texto: string, now: number): EventoPedido | null {
   if (!ev) return null;
   let titulo = ev.title.trim().replace(/^(?:que\s+)?(?:eu\s+)?(?:tenho|vou ter|vou|terei|tem)\s+/i, '').replace(/^(?:um|uma|a|o|minha|meu)\s+/i, '').replace(/\s*,\s*$/, '');
   titulo = titulo.replace(/\s+(?:na|no)\s+(?:agenda|calendario|calendário|minha agenda|meu calendário|meu calendario)\b/i, '').trim();
+  // sobra de preposição no fim ("aniversário do meu pai na"): o leitor da agenda levou a data e deixou o "na"
+  titulo = titulo.replace(/(?:\s+(?:na|no|nas|nos|pra|para|pro|em|de|do|da|às|as|a|até|ate|dia|nesta|neste|nessa|nesse))+$/i, '').trim();
   // título vazio ou o padrão da agenda ("Lembrete", "Evento"): não sabemos o que marcar
   if (!titulo || /^(lembrete|evento|compromisso)$/i.test(titulo)) return null;
   // sem data nem hora no texto: a agenda põe hoje; para ela, isso é "falta o quando"
@@ -184,7 +188,7 @@ function lembrete(texto: string, now: number): Args['lembrete'] | null {
 
 /** O que sobra depois de tirar as palavras de comando (pelo comando). */
 const CABECAS: Partial<Record<ComandoId, RegExp[]>> = {
-  agenda: [POLIDO, /^(?:me\s+)?(?:coloca|coloque|poe|põe|bota|marca|adiciona|agenda|salva|anota|registra|cria|faz|inclui|quero marcar)\s+(?:la\s+|ai\s+)?(?:(?:na|no)\s+(?:minha\s+|meu\s+)?(?:agenda|calendario)\s*:?\s*)?(?:um evento(?: de)?\s+|que\s+)?/, /^(?:na|no)\s+(?:minha\s+|meu\s+)?(?:agenda|calendario)\s*:?\s*/, ARTIGO],
+  agenda: [POLIDO, /^(?:me\s+)?(?:coloca|coloque|colocar|poe|põe|por|bota|botar|marca|marcar|adiciona|adicionar|agenda|agendar|salva|salvar|anota|anotar|registra|registrar|cria|criar|faz|fazer|inclui|incluir|quero marcar)\s+(?:la\s+|ai\s+)?(?:(?:na|no)\s+(?:minha\s+|meu\s+)?(?:agenda|calendario)\s*:?\s*)?(?:um evento(?: de)?\s+|que\s+)?/, /^(?:na|no)\s+(?:minha\s+|meu\s+)?(?:agenda|calendario)\s*:?\s*/, ARTIGO],
   lembrete: [POLIDO, /^(?:me\s+)?(?:lembra|lembre|lembrete|avisa|cobra|cria um lembrete|faz um lembrete|coloca um lembrete|poe um lembrete|nao (?:me )?deixa (?:eu )?esquecer)\s*(?:de|pra|para|que|:)?\s*/],
   abrir_nota: [POLIDO, /^(?:me\s+)?(?:abre|mostra|puxa|quero ver|vai na|vai pra|me leva (?:na|pra|para a)|cade|onde ta|acha)\s+/, ARTIGO, /^(?:nota|notas|arquivo|pagina)\s+/, PREP],
   criar_nota: [POLIDO, /^(?:me\s+)?(?:cria|crie|faz|faca|abre|comeca|inicia|quero|preciso de)\s+(?:uma\s+|a\s+)?(?:nota|pagina|arquivo)\s*(?:nova|em branco)?\s*/, /^(?:nova\s+nota|nota\s+nova)\s*/, PREP, /^(?:pra|para)\s+(?:eu\s+escrever\s+)?(?:sobre\s+)?/, DOIS_PONTOS],

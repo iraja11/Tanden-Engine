@@ -206,3 +206,104 @@ export function fmt(n: number): string {
   if (Number.isInteger(n) && Math.abs(n) < 1e15) return n.toLocaleString('pt-BR');
   return n.toLocaleString('pt-BR', { maximumFractionDigits: 6 });
 }
+
+// ------------------------------------------------------------------ derivada
+
+const SOBRE: Record<string, string> = { '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹' };
+const DE_SOBRE: Record<string, string> = Object.fromEntries(Object.entries(SOBRE).map(([a, b]) => [b, a]));
+
+/** Funções que ela sabe derivar: d(a·f(x)) = a·f'(x). */
+const FUNCOES: Record<string, { nome: (v: string) => string; derivada: (a: number, v: string) => string }> = {
+  sen: { nome: (v) => `sen(${v})`, derivada: (a, v) => termo(a, `cos(${v})`) },
+  cos: { nome: (v) => `cos(${v})`, derivada: (a, v) => termo(-a, `sen(${v})`) },
+  tg: { nome: (v) => `tg(${v})`, derivada: (a, v) => termo(a, `sec²(${v})`) },
+  ln: { nome: (v) => `ln(${v})`, derivada: (a, v) => `${a < 0 ? '-' : ''}${fmt(Math.abs(a))}/${v}` },
+  exp: { nome: (v) => `e^${v}`, derivada: (a, v) => termo(a, `e^${v}`) },
+};
+const ALIAS: Record<string, string> = { sen: 'sen', sin: 'sen', seno: 'sen', cos: 'cos', cosseno: 'cos', tg: 'tg', tan: 'tg', tangente: 'tg', ln: 'ln', log: 'ln' };
+
+/** "3·algo" → "3algo", "-1·algo" → "-algo". */
+function termo(a: number, corpo: string): string {
+  if (a === 1) return corpo;
+  if (a === -1) return `-${corpo}`;
+  return `${fmt(a)}${corpo}`;
+}
+
+/** Monta um polinômio + funções num texto ("3x² - 2x + 1"). */
+function escreverSoma(poli: Map<number, number>, v: string, outros: string[]): string {
+  const partes: string[] = [];
+  for (const n of [...poli.keys()].sort((a, b) => b - a)) {
+    const a = poli.get(n)!;
+    if (a === 0) continue;
+    if (n === 0) { partes.push(fmt(a)); continue; }
+    const pot = n === 1 ? '' : Number.isInteger(n) && n > 1 ? String(n).split('').map((c) => SOBRE[c]).join('') : `^(${fmt(n)})`;
+    partes.push(termo(a, `${v}${pot}`));
+  }
+  partes.push(...outros);
+  if (!partes.length) return '0';
+  return partes.reduce((acc, p, i) => (i === 0 ? p : p.startsWith('-') ? `${acc} - ${p.slice(1)}` : `${acc} + ${p}`), '');
+}
+
+/**
+ * Derivada de um polinômio de uma variável, com seno, cosseno, tangente, ln e eˣ
+ * ("qual a derivada de x³", "deriva 3x^2 + 2x - 1", "derivada de 5x").
+ * null se a frase não fala de derivada; `{ erro: true }` se fala mas não deu para ler a função.
+ */
+export function derivar(texto: string): { expressao: string; resultado: string } | { erro: true } | null {
+  const m = /\bderiv(?:ad[ao]s?|ar|e|a)\b\s*(?:(?:de|do|da|d[ae] funcao|pra mim de)\s+)?(.*)$/i.exec(texto);
+  if (!m) return null;
+  let s = (m[1] ?? '').toLowerCase()
+    .replace(/[?!.…]+\s*$/, '')
+    .replace(/\s+(?:em relacao a|com respeito a|respeito a)\s+[a-z]\b.*$/, '')
+    .replace(/\s+(?:pra mim|por favor|pfv|amor|anima)\s*$/, '')
+    .replace(/^(?:f\s*\(\s*[a-z]\s*\)|y)\s*=\s*/, '')
+    .replace(/\s+ao quadrado\b/g, '^2').replace(/\s+ao cubo\b/g, '^3').replace(/\s+elevado a\s+(-?\d+)/g, '^$1')
+    .replace(/\s+mais\s+/g, '+').replace(/\s+menos\s+/g, '-').replace(/\s+vezes\s+/g, '*')
+    .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+/g, (sup) => `^${sup.split('').map((c) => DE_SOBRE[c]).join('')}`)
+    .replace(/\*\*/g, '^').replace(/[−–]/g, '-').replace(/[·×]/g, '*')
+    .replace(/\s+/g, '');
+  if (!s) return { erro: true };
+  if (!/^[+-]/.test(s)) s = `+${s}`;
+  const termos = s.match(/[+-](?:\^-|[^+-])*/g);
+  if (!termos || termos.join('') !== s) return { erro: true };
+
+  let v: string | null = null;
+  const usa = (x: string) => { if (v && v !== x) throw new Error('duas variáveis'); v = x; };
+  const poli = new Map<number, number>();
+  const funcs: Array<{ a: number; f: string }> = [];
+  /** os termos na ordem em que vieram (para repetir a função como a pessoa escreveu) */
+  const ordem: Array<{ n: number; a: number } | { a: number; f: string }> = [];
+  const num = (x: string | undefined, padrao: number) => (x ? Number(x.replace(',', '.')) : padrao);
+  try {
+    for (const t of termos) {
+      const sinal = t[0] === '-' ? -1 : 1;
+      const corpo = t.slice(1);
+      // função: "3sen(x)", "cos x", "2e^x", "ln(x)"
+      const f = /^(\d+(?:[.,]\d+)?)?\*?(?:(sen|sin|seno|cos|cosseno|tg|tan|tangente|ln|log)\(?([a-df-z])\)?|e\^\(?([a-df-z])\)?)$/.exec(corpo);
+      if (f) {
+        usa((f[3] ?? f[4])!);
+        const fn = { a: sinal * num(f[1], 1), f: f[4] ? 'exp' : ALIAS[f[2]!]! };
+        funcs.push(fn);
+        ordem.push(fn);
+        continue;
+      }
+      // potência: "5", "5x", "x^3", "2,5*x^-1"
+      const p = /^(\d+(?:[.,]\d+)?)?\*?(?:([a-df-z])(?:\^\(?(-?\d+(?:[.,]\d+)?)\)?)?)?$/.exec(corpo);
+      if (!p || (!p[1] && !p[2])) throw new Error('termo');
+      const a = sinal * num(p[1], 1);
+      const n = p[2] ? num(p[3], 1) : 0;
+      if (p[2]) usa(p[2]);
+      poli.set(n, (poli.get(n) ?? 0) + a);
+      ordem.push({ n, a });
+    }
+  } catch {
+    return { erro: true };
+  }
+  const x: string = v ?? 'x';
+  const expressao = ordem.map((t) => ('f' in t ? termo(t.a, FUNCOES[t.f]!.nome(x)) : escreverSoma(new Map([[t.n, t.a]]), x, [])))
+    .reduce((acc, p, i) => (i === 0 ? p : p.startsWith('-') ? `${acc} - ${p.slice(1)}` : `${acc} + ${p}`), '');
+  const dPoli = new Map<number, number>();
+  for (const [n, a] of poli) if (n !== 0) dPoli.set(n - 1, (dPoli.get(n - 1) ?? 0) + a * n);
+  const resultado = escreverSoma(dPoli, x, funcs.map(({ a, f }) => FUNCOES[f]!.derivada(a, x)));
+  return { expressao, resultado };
+}

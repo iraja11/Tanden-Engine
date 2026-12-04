@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { banco, cerebro, novoEstado, sorteio, type AnimaState } from '../src/index';
 
 const {
-  normalizar, Lexico, distancia, radical, sentimento, calcular, numeroExtenso, duracaoMs, formulaDado, telaDe, candidatosNota, casarComando,
+  normalizar, Lexico, distancia, radical, sentimento, calcular, derivar, numeroExtenso, duracaoMs, formulaDado, telaDe, candidatosNota, casarComando,
   classificar, lexicoBase, modeloPadrao, gerarCorpus, ROTULOS, amostrar, treinar, avaliar, carregar, serializar, prever,
   entenderPedido, sentido, decidir, montarGrafo, entenderConsulta, responderConsulta, deducoes, capitulo, pensar, rotina, broncaDeTela, depoisDaAcao,
   registrarCarinho, cumprirAdiado, escreverNoMundo, prepararRede, redePadrao, preverComRede,
@@ -101,6 +101,23 @@ describe('cérebro: texto', () => {
     expect(c('o dobro de 21')).toBe(42);
     expect(c('2,5 vezes 4')).toBe(10);
     expect(c('abre a nota 2')).toBeUndefined();
+  });
+
+  it('derivadas: polinômio, seno, cosseno, ln e eˣ', () => {
+    const d = (m: string) => {
+      const r = derivar(m);
+      return r && 'resultado' in r ? r.resultado : r;
+    };
+    expect(d('qual a derivada de x³ ?')).toBe('3x²');
+    expect(d('qual a derivada de 5x')).toBe('5');
+    expect(d('quanto e a derivada de x^2')).toBe('2x');
+    expect(d('deriva 3x^2 + 2x - 1')).toBe('6x + 2');
+    expect(d('derivada de f(x) = x ao cubo menos 4x')).toBe('3x² - 4');
+    expect(d('derivada de 2sen(x) - cos x')).toBe('2cos(x) + sen(x)');
+    expect(d('derivada de 7')).toBe('0');
+    expect(derivar('derivada de 3x² + 1')).toEqual({ expressao: '3x² + 1', resultado: '6x' });
+    expect(derivar('derivada de banana')).toEqual({ erro: true });
+    expect(derivar('quanto e 2 + 2')).toBeNull();
   });
 });
 
@@ -212,6 +229,28 @@ describe('cérebro: vontade e comandos', () => {
     expect(out[2]!.acao).toBeNull();
     expect(out[3]!.acao).toBeNull();
     expect(out[3]!.estado.ciume).toBeGreaterThan(out[0]!.estado.ciume);
+  });
+
+  it('resposta solta logo depois de um pedido cumprido não repete o pedido (nada de compromisso duplicado)', () => {
+    const { out } = conversa(['marca rodízio com o dart hoje às 22h30', 'é roxo', 'é azul']);
+    expect(out[0]!.acao?.tipo).toBe('agenda');
+    expect(out[1]!.acao).toBeNull();
+    expect(out[2]!.acao).toBeNull();
+  });
+
+  it('agenda: verbo no infinitivo e "na próxima terça" não sujam o título', () => {
+    for (const m of ['Ânima, pode colocar o aniversário do meu pai na minha agenda na próxima terça?', 'pode colocar o aniversário do meu pai na agenda pra próxima terça']) {
+      const { out } = conversa([m], { intensidade: 1 });
+      const ev = out[0]!.pedido?.args.evento;
+      expect(ev?.titulo).toBe('Aniversário do meu pai');
+      expect(ev?.dia).toBe('2026-11-24');
+    }
+  });
+
+  it('pergunta de derivada é conta, não papo', () => {
+    const { out } = conversa(['qual a derivada de x³ ?', 'qual a derivada de 5x']);
+    expect(out[0]!.fala?.texto).toContain('3x²');
+    expect(out[1]!.fala?.texto).toMatch(/\b5\b/);
   });
 
   it('na intensidade doce ela coloca o encontro (resmungando)', () => {

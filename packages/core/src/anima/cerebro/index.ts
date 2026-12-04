@@ -20,7 +20,7 @@ export { sentido, type Sentido, type Categoria } from './semantica';
 export { candidatosNota, casarComando, duracaoMs, formulaDado, telaDe, type ComandoApp } from './entidades';
 export { normalizar, Lexico, distancia, radical, type Texto } from './texto';
 export { sentimento, type Sentimento } from './sentimento';
-export { calcular, numeroExtenso } from './numeros';
+export { calcular, derivar, numeroExtenso } from './numeros';
 export { classificar, modeloPadrao, usarModelo, lexicoBase, amostrar, prepararRede, redePadrao, usarRede, sentido as sentidoDaFrase } from './modelo';
 export { carregarRede, preverComRede, vetorDaRede, semelhanca, type Rede } from './rede';
 export { PAPO, opcoesDaEscolha } from './papo';

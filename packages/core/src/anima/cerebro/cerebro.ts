@@ -38,7 +38,7 @@ import { entenderConsulta, montarGrafo, responderConsulta } from './grafo';
 import type { Estudo, MemoriaCerebro, Pendencia } from './memoria';
 import { classificar, lexicoBase, sentido } from './modelo';
 import { semelhanca } from './rede';
-import { calcular, fmt } from './numeros';
+import { calcular, derivar, fmt } from './numeros';
 import { sentimento, type Sentimento } from './sentimento';
 import { dobrar, normalizar, type Texto } from './texto';
 import { decidir, insistencias, motivos, type Decisao } from './vontade';
@@ -493,8 +493,10 @@ function pensarUm(estado: AnimaState, msg: string, ctx: CtxCerebro): Pensamento 
   const cal = conv ? null : datas(dob, ctx.now, s.memoria.fatos.aniversario);
   if (conv && (rotulo === 'converter' || conf < 0.9 || !rotulo.startsWith('cmd.'))) [rotulo, conf] = ['converter', 1];
   else if (cal && (rotulo === 'datas' || rotulo === 'data' || conf < 0.9 || !rotulo.startsWith('cmd.'))) [rotulo, conf] = ['datas', 1];
-  const conta = conv || cal ? null : calcular(dob);
-  if (conta && (rotulo === 'conta' || conf < 0.9 || !rotulo.startsWith('cmd.'))) [rotulo, conf] = ['conta', 1];
+  // derivada: "qual a derivada de x³" é conta, não papo (nem palavra pra guardar)
+  const deriv = conv || cal ? null : derivar(dob);
+  const conta = conv || cal || deriv ? null : calcular(dob);
+  if ((conta || deriv) && (rotulo === 'conta' || conf < 0.9 || !rotulo.startsWith('cmd.'))) [rotulo, conf] = ['conta', 1];
   const consulta = entenderConsulta(t);
   if (consulta && !rotulo.startsWith('cmd.') && rotulo !== 'conta') [rotulo, conf] = ['lembrar', Math.max(conf, 0.9)];
   if (perguntaSobreEla(msg) && !rotulo.startsWith('cmd.') && rotulo !== 'lembrar') rotulo = 'sobre_ela';
@@ -665,7 +667,10 @@ function pensarUm(estado: AnimaState, msg: string, ctx: CtxCerebro): Pensamento 
 
   // 4. diálogo sobre os pedidos
   if (rotulo === 'porque' && mc.ultimaDecisao && ctx.now - mc.ultimaDecisao.em < 30 * MIN) return explicar(s, ctx, traco, rotulo, conf);
-  if ((rotulo === 'insistir' || rotulo === 'repetir') && mc.ultimoPedido && ctx.now - (mc.ultimaDecisao?.em ?? 0) < 15 * MIN) {
+  // Repetir uma ordem tem efeito (outro compromisso na agenda, outra nota): só com a rede segura.
+  // E insistir só faz sentido no que ela não fez — "é roxo" a 24% não marca o rodízio de novo.
+  const naoFez = !!mc.ultimaDecisao && ['recusa', 'adia', 'negocia', 'travessura'].includes(mc.ultimaDecisao.desfecho);
+  if (((rotulo === 'insistir' && naoFez) || rotulo === 'repetir') && conf >= 0.5 && mc.ultimoPedido && ctx.now - (mc.ultimaDecisao?.em ?? 0) < 15 * MIN) {
     traco.push(rotulo === 'insistir' ? 'insistência no último pedido' : 'repete o último pedido');
     const p = mc.ultimoPedido;
     if (rotulo === 'repetir') return agir(s, p, t, sent, ctx, traco);
@@ -681,6 +686,11 @@ function pensarUm(estado: AnimaState, msg: string, ctx: CtxCerebro): Pensamento 
   }
 
   // 5. habilidades
+  if (rotulo === 'conta' && deriv) {
+    traco.push('derivada');
+    if ('erro' in deriv) return so(['responde.derivada.erro']);
+    return so(['responde.derivada'], { expr: deriv.expressao, resultado: deriv.resultado });
+  }
   if (rotulo === 'conta' && conta) return so(['responde.conta'], { expr: conta.expressao, resultado: fmt(conta.valor) });
   if (rotulo === 'converter') {
     if (conv) return so(['responde.converte'], { conversao: conv.texto, resultado: `${fmt(conv.resultado)}` });
