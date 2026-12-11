@@ -22,6 +22,8 @@ mod pty;
 mod release;
 #[cfg(desktop)]
 mod steam;
+#[cfg(desktop)]
+mod trava;
 mod vault;
 mod watch;
 mod web;
@@ -75,6 +77,8 @@ pub fn run() {
                 app.handle().plugin(tauri_plugin_autostart::Builder::new().arg(background::HIDDEN_ARG).build())?;
                 app.manage(background::Background::default());
                 app.manage(steam::SteamCache::default());
+                // um jogo que ficou congelado porque o app caiu no meio da trava volta a rodar
+                trava::soltar_tudo(app.handle());
                 app.manage(minecraft::Ponte::default());
                 background::setup(app)?;
                 // clicar num aviso de lembrete abre a janela
@@ -160,6 +164,10 @@ pub fn run() {
             #[cfg(desktop)]
             steam::steam_jogo,
             #[cfg(desktop)]
+            trava::trava_congelar,
+            #[cfg(desktop)]
+            trava::trava_soltar,
+            #[cfg(desktop)]
             janela::janela_ativa,
             #[cfg(desktop)]
             musica::musica_tocando,
@@ -180,8 +188,15 @@ pub fn run() {
             #[cfg(desktop)]
             pty::pty_kill
         ])
-        .run(tauri::generate_context!())
-        .expect("erro ao iniciar o Tanden Engine");
+        .build(tauri::generate_context!())
+        .expect("erro ao iniciar o Tanden Engine")
+        .run(|_app, _ev| {
+            // nunca deixa um jogo congelado para trás
+            #[cfg(desktop)]
+            if let tauri::RunEvent::Exit = _ev {
+                trava::soltar_tudo(_app);
+            }
+        });
 }
 
 /// Porta e chave do recortador, para a interface montar o favorito.

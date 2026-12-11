@@ -234,6 +234,19 @@ export const GRAMATICA: Record<string, string[]> = {
     'água registrada',
     'tomei um copão de água',
   ],
+  // o contrato (contrato.ts): o que você deve a ela, e a sessão de tributo para pagar
+  'contrato.ver': [
+    'quanto eu (te |)devo[?]', 'o que eu (ainda |)(te |)devo[?]', 'o que eu tô te devendo[?]', '(mostra|abre|lê) (meu|o) contrato', 'como tá (meu|o) contrato[?]',
+    '(minhas|quais são minhas) dívidas (com você|)[?]', 'qual (é |)minha dívida (com você|)[?]', 'quantas (flexões|agachamentos) eu (te |)devo[?]', 'tenho dívida com você[?]',
+    'eu tô te devendo alguma coisa[?]', 'tô devendo (o quê|quanto) pra você[?]', 'lista do que eu (te |)devo', 'minha obediência', 'quão obediente eu (tô|sou)[?]', 'tô (em dia|quite) com você[?]',
+    'devo alguma coisa pra (você|vc)[?]', 'o que tem no contrato[?]', 'meu saldo com você', 'quanto falta pagar[?]', 'ainda devo flexão[?]', 'o que eu devo pra dona[?]',
+  ],
+  'contrato.pagar': [
+    'quero pagar (minha dívida|o que eu (te |)devo|o contrato|as flexões)', 'vou pagar (as flexões|minhas flexões|a dívida|o que eu devo)', 'bora pagar (a dívida|o contrato|as flexões|o tributo)',
+    '(começa|abre|inicia) (o tributo|a sessão de tributo|a cobrança)', 'me cobra (agora|então|)', 'pode (me |)cobrar', 'quero quitar (a dívida|tudo|o contrato)', 'vou fazer as flexões que eu devo',
+    'deixa eu pagar', 'tô pronto pra pagar', 'tô pronta pra pagar', 'pagar dívida', 'vou pagar com flexão', 'quero pagar o castigo', 'vou cumprir o castigo', 'cumprir minha pena', 'me faz pagar',
+    'conta minhas flexões', 'vou fazer os agachamentos que eu devo', 'quero zerar o contrato', 'paga tudo agora', 'bora tributo',
+  ],
   'cmd.treinar': [
     '(bora|vamos|quero) (treinar|malhar|me exercitar) (agora|hoje|)',
     '(começa|inicia|me passa) (um treino|o treino de hoje|o treino sugerido)',

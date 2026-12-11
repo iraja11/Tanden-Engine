@@ -41,6 +41,8 @@ const URL_OLLAMA = process.env.OLLAMA_HOST ? `http://${process.env.OLLAMA_HOST.r
 
 /** Onde o nome da intenção não diz o bastante (o resto se explica pelos exemplos). */
 const DESCRICAO = {
+  'contrato.ver': 'perguntar quanto deve a ela / o que tem no contrato de dívidas (flexões, água, castigos que ela cobrou), ou o quão obediente está',
+  'contrato.pagar': 'dizer que quer pagar agora o que deve a ela (fazer as flexões/agachamentos/castigo cobrados, começar a sessão de tributo)',
   'cmd.agenda': 'pedir para ela marcar um compromisso/evento na agenda, com dia e hora',
   'cmd.agenda_ver': 'perguntar o que tem marcado na agenda (hoje, amanhã, semana)',
   'cmd.lembrete': 'pedir para ela lembrar a pessoa de fazer algo num horário (um lembrete, um alarme)',
@@ -89,6 +91,21 @@ const DESCRICAO = {
   'papo.bravocomela': 'dizer que está bravo/chateado COM ELA', 'papo.perdoo': 'perdoar ela', 'papo.ciumenta': 'perguntar se ela é ciumenta',
   'papo.voltei': 'avisar que voltou/chegou', 'papo.terminei': 'contar que terminou um namoro', 'papo.fracasso': 'sentir que fracassou / não serve pra nada',
   'papo.bebado': 'contar que bebeu / está bêbado', 'papo.tempojuntos': 'perguntar há quanto tempo estão juntos', 'papo.sentiufalta': 'perguntar se ela sentiu falta',
+  'papo.pes': 'falar dos próprios pés (cansados, descalço, tirou o tênis) ou de massagem nos pés, de um jeito carinhoso/íntimo',
+  'papo.suor': 'contar que está suado/suando (depois do treino, do calor), de um jeito carinhoso/íntimo',
+  'papo.cheiro': 'falar do próprio cheiro (perfume, suor, fedido) ou perguntar se ela gosta do cheiro dele',
+  'papo.joelhos': 'se submeter a ela de brincadeira: dizer que está de joelhos, que obedece, que ela manda',
+  'papo.mamae': 'chamar ela de mamãe/mommy ou pedir que ela cuide dele como mãe',
+  'papo.castigo': 'pedir castigo / confessar que desobedeceu e merece bronca dela',
+  'papo.xinga': 'pedir para ela xingar, ser grossa ou zoar ele de brincadeira',
+  'papo.seu': 'dizer que pertence a ela, que é só dela, que ela pode prender ele',
+  'papo.pet': 'contar algo do bicho de estimação (gato, cachorro) no dia a dia',
+  'papo.familia': 'contar algo neutro da família (mãe, pai, avós, irmãos), sem briga',
+  'papo.dinheiro': 'falar de dinheiro: sem grana, salário, contas, dívidas',
+  'papo.transito': 'contar que está no trânsito, no ônibus, metrô, uber, a caminho',
+  'papo.amigos': 'contar que vai sair/está com os amigos, festa, rolê',
+  'papo.roupa': 'falar de roupa: o que vestir, roupa nova, o que está usando',
+  'papo.cozinhar': 'contar que está cozinhando ou fez uma receita',
 };
 
 const ESTILOS = [

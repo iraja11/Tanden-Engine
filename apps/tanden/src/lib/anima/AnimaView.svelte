@@ -3,6 +3,7 @@
   import { pop, vanish } from '../motion';
   import { theme } from '../theme.svelte';
   import { anima } from './anima.svelte';
+  import { dona } from './dona.svelte';
   import Cena from './Cena.svelte';
   import Rosto from './Rosto.svelte';
   import RostoExperimental from './experimental/RostoExperimental.svelte';
@@ -51,7 +52,7 @@
   const still = $derived(theme.motion === 'parado');
   const experimental = $derived(anima.prefs.visual === 'experimental');
   const Face = $derived(experimental ? RostoExperimental : Rosto);
-  const faceHalf = $derived(experimental ? 56 : 26);
+  const faceHalf = $derived(experimental ? 62 : 26);
   const side = $derived(anima.prefs.lado);
   const hidden = $derived(anima.prefs.escondida && !drag);
   const bottom = $derived(seguirY !== null ? `${seguirY}px` : anima.prefs.altura > 0 ? `${anima.prefs.altura}px` : null);
@@ -381,6 +382,9 @@
         <span class="mini"><Face gesto={g} cor={ring} size={30} {blink} look={eye} anima={false} pensando={anima.digitando} {lendo} /></span>
         <b>Ânima</b><small style:color={anima.cor}>{HUMORES[anima.humor].label}</small>
         <svg class="ecg" viewBox="0 0 60 14" style:--bpm={BPM[anima.humor] ?? '1.4s'} aria-hidden="true"><path d="M0 7 H16 L19 2.5 L22.5 12 L26 3.5 L28.5 7 H44 L46 5.5 L48 7 H60" /></svg>
+        {#if anima.prefs.poderes.contrato && dona.resumo}
+          <button class="divida" title={`você deve: ${dona.resumo}${dona.obediencia !== null ? ` · obediência ${dona.obediencia}%` : ''}`} onclick={() => anima.pagarContrato()}>📜 {dona.resumo}</button>
+        {/if}
         <button class="x" aria-label="Fechar conversa" onclick={() => anima.fechar()}>×</button>
       </header>
       {#if experimental}
@@ -434,7 +438,7 @@
     onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={cancel} ondblclick={() => anima.abrir()}
     onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); anima.abrir(); } }}
     oncontextmenu={(e) => e.preventDefault()}>
-    <Face gesto={g} look={eye} {blink} cor={ring} chorando={anima.chorando} size={experimental ? 112 : 64} anima={!still} pensando={anima.digitando} {falando} foco={hover} {lendo} texto={text} intensidade={anima.prefs.intensidade} />
+    <Face gesto={g} look={eye} {blink} cor={ring} chorando={anima.chorando} size={experimental ? 124 : 64} anima={!still} pensando={anima.digitando} {falando} foco={hover} {lendo} texto={text} intensidade={anima.prefs.intensidade} />
     {#if boot}<span class="boot-tag" aria-hidden="true">ÂNIMA ▸ online</span>{/if}
     {#if hover && !drag && !anima.aberta}
       <span class="hud" aria-hidden="true">
@@ -447,8 +451,19 @@
 </div>
 
 <style>
-  .experimental .face { width: 112px; height: 112px; border-radius: 28px 28px 12px 28px; border: 1px solid color-mix(in srgb, var(--ring) 40%, var(--line)); }
-  .experimental .face::after { border-radius: inherit; opacity: .06; }
+  /* o visual experimental sem moldura: o retrato se dissolve no app (máscara oval que apaga o fundo escuro da arte)
+     e uma aura da cor do humor respira atrás dela, como se ela saísse da tela */
+  .experimental .face { width: 124px; height: 124px; border-radius: 50%; border: 0;
+    filter: drop-shadow(0 10px 18px color-mix(in srgb, var(--shadow) 70%, transparent)); }
+  .experimental .face :global(.portrait) { background: transparent;
+    -webkit-mask-image: radial-gradient(ellipse 50% 54% at 50% 44%, #000 58%, rgb(0 0 0 / .55) 78%, transparent 100%);
+    mask-image: radial-gradient(ellipse 50% 54% at 50% 44%, #000 58%, rgb(0 0 0 / .55) 78%, transparent 100%); }
+  .experimental .face::before { content: ''; position: absolute; inset: 10% 6% -4%; z-index: -1; border-radius: 50%; pointer-events: none;
+    background: radial-gradient(circle at 50% 46%, color-mix(in srgb, var(--ring) 42%, transparent), transparent 68%);
+    filter: blur(12px); animation: aura 4.8s ease-in-out infinite; }
+  .experimental .face::after { display: none; }
+  @keyframes aura { 0%, 100% { opacity: .55; transform: scale(.96); } 50% { opacity: .9; transform: scale(1.04); } }
+  @media (prefers-reduced-motion: reduce) { .experimental .face::before { animation: none; } }
   .experimental .chat { width: min(410px, calc(100vw - 28px)); max-height: min(64dvh, 650px); grid-template-rows: auto auto minmax(70px, 1fr) auto auto; }
   .experimental .mini { overflow: hidden; border-radius: 50%; }
   .presence { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; min-height: 150px; max-height: 190px; overflow: hidden; border-bottom: 1px solid var(--line); background: var(--surface-2); }
@@ -518,17 +533,25 @@
   .typing { padding: 0 2px; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-  .chat { width: min(360px, calc(100vw - 28px)); max-height: min(62vh, 500px); display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto;
-    background: var(--surface); border: 1px solid color-mix(in srgb, var(--ring) 50%, var(--line)); border-radius: var(--r-xl);
+  .chat { width: min(360px, calc(100vw - 28px)); max-height: min(62vh, 500px); display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; grid-template-columns: minmax(0, 1fr);
+    /* um halo da cor do humor no canto: o painel parece aceso por ela, não uma caixa colada */
+    background: radial-gradient(120% 55% at 0% 0%, color-mix(in srgb, var(--ring) 11%, transparent), transparent 62%), var(--surface);
+    border: 1px solid color-mix(in srgb, var(--ring) 50%, var(--line)); border-radius: var(--r-xl);
     box-shadow: var(--elev-3), 0 0 32px -14px var(--ring); overflow: hidden; }
-  .chat header { display: flex; align-items: center; gap: 8px; padding: 10px 12px 8px; border-bottom: 1px solid var(--line); }
+  .chat header { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 10px 12px 8px; border-bottom: 1px solid color-mix(in srgb, var(--ring) 22%, var(--line)); }
   .chat header b { font: 600 14px var(--f-display); letter-spacing: .04em; }
   .chat header small { font: 11px var(--f-mono); }
-  .x { margin-left: auto; border: 0; background: none; color: var(--muted); font-size: 20px; line-height: 1; }
+  .x { flex: none; margin-left: auto; border: 0; background: none; color: var(--muted); font-size: 20px; line-height: 1; }
+  .divida { flex: 0 1 auto; min-width: 0; margin-left: auto; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--ring, var(--line)); border-radius: 999px; background: none; color: inherit; font: 11px var(--f-mono); padding: 2px 8px; cursor: pointer; }
+  .divida + .x { margin-left: 4px; }
   .log { overflow-y: auto; padding: 10px 12px; display: grid; gap: 6px; align-content: start; overscroll-behavior: contain; }
-  .msg { margin: 0; max-width: 85%; padding: 7px 10px; border-radius: 12px; font-size: 13.5px; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; }
-  .msg.ela { justify-self: start; background: color-mix(in srgb, var(--ring) 12%, var(--surface-2)); border-bottom-left-radius: 4px; }
-  .msg.voce { justify-self: end; background: var(--surface-2); color: var(--ink); border-bottom-right-radius: 4px; }
+  .msg { margin: 0; max-width: 85%; padding: 8px 11px; border-radius: 14px; font-size: 13.5px; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; animation: chega .22s var(--ease) both; }
+  .msg.ela { justify-self: start; border-bottom-left-radius: 4px;
+    background: linear-gradient(160deg, color-mix(in srgb, var(--ring) 16%, var(--surface-2)), color-mix(in srgb, var(--ring) 7%, var(--surface-2)));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ring) 16%, transparent); }
+  .msg.voce { justify-self: end; background: color-mix(in srgb, var(--ink) 7%, var(--surface-2)); color: var(--ink); border-bottom-right-radius: 4px; }
+  @keyframes chega { from { opacity: 0; translate: 0 4px; } }
+  @media (prefers-reduced-motion: reduce) { .msg { animation: none; } }
   .dots { display: flex; gap: 4px; margin: 0; padding: 10px 12px; }
   .dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); animation: dot 1s infinite; }
   .dots i:nth-child(2) { animation-delay: .15s; }

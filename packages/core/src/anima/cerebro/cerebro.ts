@@ -26,6 +26,7 @@ import {
 } from '../motor';
 import type { EventInput } from '../../agenda/model';
 import { crescer } from './arco';
+import { cobrar, multa, obediencia, reincidencia, resumoDividas, TRIBUTOS, type Divida, type TipoTributo } from '../contrato';
 import { aulasDoDia, aulasNaAgenda, faixaDaNota, fimDoSemestre, gradeEmTexto, juntarGrade, lerGrade, lerNota, lerPresenca, lerSeFaz, notaEmTexto, perguntaAulas, semestreVencido, type Faculdade } from './faculdade';
 import { converter, datas } from './capacidades';
 import { assuntoRecente, mensagemAnterior, reintitular, registrarMensagem, ultimoDela } from './dialogo';
@@ -57,6 +58,8 @@ export interface CtxCerebro extends AnimaCtx {
   agenda?: readonly Ocorrencia[];
   /** troca o modelo (testes); undefined = o do app */
   modelo?: Modelo | null;
+  /** o contrato (dívidas com ela); undefined = o poder do contrato está desligado */
+  contrato?: readonly Divida[];
 }
 
 export type Acao =
@@ -82,7 +85,11 @@ export type Acao =
   | { tipo: 'comando'; id: string; rotulo: string }
   | { tipo: 'desfazer' }
   /** a grade do semestre: aulas semanais na agenda */
-  | { tipo: 'grade'; aulas: EventInput[] };
+  | { tipo: 'grade'; aulas: EventInput[] }
+  /** abre a sessão de tributo (pagar o contrato); `so` limita os tipos cobrados */
+  | { tipo: 'tributo'; so?: TipoTributo[] }
+  /** anota uma dívida nova no contrato */
+  | { tipo: 'cobrar'; divida: TipoTributo; qtd: number; motivo: string };
 
 export interface ResultadoAcao {
   ok: boolean;
@@ -629,6 +636,47 @@ function pensarUm(estado: AnimaState, msg: string, ctx: CtxCerebro): Pensamento 
       comFac({ ...fac, faz: faz.faz, curso: faz.curso ?? fac.curso, pediuEm: faz.faz ? ctx.now : fac.pediuEm });
       traco.push(`faculdade: ${faz.faz ? `faz${faz.curso ? ` (${faz.curso})` : ''}` : 'não faz'}`);
       return soComVars(faz.faz ? (fac.materias.length && !semestreVencido(fac, ctx.now) ? ['faculdade.sabe'] : ['faculdade.pede']) : ['faculdade.nao'], { curso: faz.curso ?? undefined });
+    }
+  }
+
+  // 2c. o contrato: "quanto eu te devo?", "quero pagar", e o castigo pedido vira dívida de verdade
+  {
+    // as frases inequívocas não dependem da rede (o botão "pagar agora" da chegada manda uma delas)
+    const dc = msg.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+    const antes = rotulo;
+    if (/\b(quero|vou|bora|deixa eu|preciso) pagar\b.*\b(devo|divida|dividas|contrato|tributo|castigo|flexoes)\b/.test(dc)) rotulo = 'contrato.pagar';
+    else if (/\b(quanto|o que) (eu )?(ainda )?(te |lhe )?devo\b|\b(meu|o) contrato\b|\bminhas dividas\b/.test(dc) && !/\bpagar\b/.test(dc)) rotulo = 'contrato.ver';
+    if (rotulo !== antes) traco.push(`regra do contrato: ${antes} → ${rotulo}`);
+  }
+  if (rotulo.startsWith('contrato.') || rotulo === 'papo.castigo') {
+    const ct = ctx.contrato;
+    const devo = ct ? resumoDividas(ct) : '';
+    const ob = ct ? obediencia(ct, ctx.now) : null;
+    const cv: Vars = { devo, obediencia: ob ?? undefined };
+    const limpas = (v: Vars) => Object.fromEntries(Object.entries(v).filter((e): e is [string, string | number] => e[1] !== undefined && e[1] !== ''));
+    if (rotulo === 'contrato.ver') {
+      if (!ct) return so(['contrato.desligado']);
+      traco.push(`contrato: ${devo || 'nada em aberto'}${ob !== null ? ` · obediência ${ob}%` : ''}`);
+      return so(devo ? (ob !== null && ob < 50 ? ['contrato.ver.atrasado', 'contrato.ver'] : ['contrato.ver']) : ['contrato.ver.nada'], limpas(cv));
+    }
+    if (rotulo === 'contrato.pagar') {
+      if (!ct) return so(['contrato.desligado']);
+      if (!devo) return so(['contrato.pagar.nada', 'contrato.ver.nada']);
+      traco.push(`contrato: tributo (${devo})`);
+      return { ...so(['contrato.pagar'], limpas(cv)), acao: { tipo: 'tributo' } };
+    }
+    // o castigo pedido: com o contrato ligado, ela anota (uma vez a cada 10 minutos; o resto é conversa)
+    const ultima = ct?.filter((d) => d.motivo === 'pediu castigo').reduce((m, d) => Math.max(m, d.em), 0) ?? 0;
+    if (rotulo === 'papo.castigo' && ct && conf >= 0.5 && ctx.now - ultima > 10 * MIN) {
+      const m = multa('castigo', ctx.intensidade, reincidencia(ct, 'castigo', ctx.now), ctx.rand);
+      if (m) {
+        const { entrou } = cobrar(ct, m.tipo, m.qtd, m.motivo, ctx.now);
+        if (entrou) {
+          traco.push(`contrato: castigo de ${TRIBUTOS[m.tipo].texto(entrou)}`);
+          const r = so([`contrato.castigo.${m.tipo}`, 'contrato.castigo'], { castigo: TRIBUTOS[m.tipo].texto(entrou), qtd: entrou });
+          if (r.fala) return { ...r, acao: { tipo: 'cobrar', divida: m.tipo, qtd: entrou, motivo: m.motivo } };
+        }
+      }
     }
   }
 

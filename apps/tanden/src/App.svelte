@@ -67,6 +67,8 @@
   import AskDialog from './lib/AskDialog.svelte';
   import Anima from './lib/anima/AnimaView.svelte';
   import AtelieAnima from './lib/anima/experimental/Atelie.svelte';
+  import Tributo from './lib/anima/Tributo.svelte';
+  import { dona } from './lib/anima/dona.svelte';
   import { anima } from './lib/anima/anima.svelte';
 
   let host = $state<HTMLElement>();
@@ -575,6 +577,7 @@
 
 {#if anima.acordada && engine.ready && !splash && !slides.presenting}<Anima />{/if}
 {#if anima.atelie}<AtelieAnima onclose={() => anima.atelie = false} />{/if}
+{#if dona.sessao}<Tributo />{/if}
 
 <RulesDrawer />
 

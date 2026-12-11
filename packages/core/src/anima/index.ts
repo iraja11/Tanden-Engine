@@ -6,3 +6,4 @@ export * from './mente';
 export * from './cenas';
 export * from './presenca';
 export * as cerebro from './cerebro';
+export * as contrato from './contrato';

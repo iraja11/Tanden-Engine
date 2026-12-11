@@ -1,7 +1,7 @@
 import {
   ANIMA_ID_BASE, HUMORES, avisoDoSegredo, botoesDaConversa, comandoSecreto, desfechoCena, escolherCena, frasesDaNota, gestoDoTexto, humorDe,
   lerEstado, limparSaida, novoEstado, perguntaDoDia, planoDeSaudade, promptDaAnima, qualquer, reagir, responderPergunta,
-  cerebro, dayTime, eventPath, isEventPath, parseEventNote, safeName,
+  cerebro, contrato, dayTime, eventPath, falarDe, isEventPath, parseEventNote, safeName,
   type AnimaCtx, type AnimaEvent, type AnimaState, type CenaPronta, type ComandoSecreto, type CtxCena, type EfeitoCena, type EventInput, type Fala, type Gesto,
   type Intensidade, type OpcaoFala, type Reacao,
 } from '@tanden/core';
@@ -25,6 +25,7 @@ import { desktop } from '../platform';
 import { sound } from '../sound.svelte';
 import { isTauri } from '../storage-tauri';
 import { theme } from '../theme.svelte';
+import { dona } from './dona.svelte';
 import { retrato } from './retrato';
 
 /*
@@ -63,7 +64,13 @@ export interface AnimaPrefs {
   /** prompt de sistema do Ollama, editado nas configurações (null = o padrão); {chaves} viram o estado dela */
   prompt: string | null;
   /** o que ela pode fazer por conta própria */
-  poderes: { agenda: boolean; mundo: boolean; agua: boolean; jogos: boolean; web: boolean; musica: boolean; minecraft: boolean };
+  poderes: {
+    agenda: boolean; mundo: boolean; agua: boolean; jogos: boolean; web: boolean; musica: boolean; minecraft: boolean;
+    /** o contrato: ela anota dívidas (jogo na hora errada, outra IA, água ignorada, castigos pedidos) e cobra no tributo */
+    contrato: boolean;
+    /** a trava: jogo offline na hora errada congela até você pagar (só no computador) */
+    trava: boolean;
+  };
   /** quando você acorda (para ela saber a hora de você largar o jogo e dormir) */
   rotina: { acordaAs: string; horasSono: number; diasTrabalho: number[] };
   /** chave da Web API da Steam (opcional: só para saber se você está num lobby online agora) */
@@ -84,7 +91,7 @@ const MARKS_KEY = 'tanden.anima.marcas';
 const DEFAULTS: AnimaPrefs = {
   visual: 'experimental',
   acordada: false, intensidade: 2, nome: 'amor', notificar: true, lado: 'dir', altura: 0, escondida: false, passeia: true, cenas: true, cerebro: 'regras', prompt: null,
-  poderes: { agenda: true, mundo: true, agua: true, jogos: true, web: false, musica: true, minecraft: true },
+  poderes: { agenda: true, mundo: true, agua: true, jogos: true, web: false, musica: true, minecraft: true, contrato: true, trava: false },
   rotina: { acordaAs: '06:00', horasSono: 7.5, diasTrabalho: [1, 2, 3, 4, 5] },
   steamChave: '',
 };
@@ -198,6 +205,10 @@ class Anima {
   private retratosEnviados = new Set<string>();
   private aiTab = 'claude';
   private ultimaIA = 0;
+  /** o contrato: avisos de água sem copo no meio, e as últimas multas por motivo */
+  private aguaIgnorada = false;
+  private ultimaMultaAgua = 0;
+  private ultimaMultaIA = 0;
   private telaAtual = '';
   private avisos = { madrugada: '', risco: '' };
   private cutucadas: number[] = [];
@@ -221,7 +232,7 @@ class Anima {
   private ultimaLeitura = 0;
   private ultimaPlanilha = 0;
   /** o jogo da Steam aberto agora, desde quando e quantas broncas já levou */
-  jogo = $state<{ j: cerebro.JogoAtual; inicio: number; broncas: number; ultimaBronca: number } | null>(null);
+  jogo = $state<{ j: cerebro.JogoAtual; inicio: number; broncas: number; ultimaBronca: number; cobrado?: boolean } | null>(null);
   private olhandoSteam = false;
   /** a página/app em foco agora (web), e o erro de leitura se houver */
   web = $state<{ p: cerebro.Pagina; desde: number } | null>(null);
@@ -255,6 +266,27 @@ class Anima {
     void cerebro.prepararRede();
     this.agendarEspontanea();
     this.agendarPasseio();
+    // o contrato e o tributo (a nota dela não ganha comentário de "criou uma nota")
+    this.meus.add(contrato.CONTRATO_NOTA);
+    dona.ligar({
+      falar: (grupos, vars) => {
+        const r = falarDe($state.snapshot(this.estado) as AnimaState, grupos, this.ctx(), { ...this.varsBase(), ...vars });
+        this.estado = r.estado;
+        this.salvar();
+        return r.fala ? { texto: r.fala.texto, gesto: r.fala.gesto } : null;
+      },
+      avisar: (grupos, vars, essencial) => this.falarFora(falarDe($state.snapshot(this.estado) as AnimaState, grupos, this.ctx(), { ...this.varsBase(), ...vars }), essencial),
+      intensidade: () => this.prefs.intensidade,
+      contrato: () => this.prefs.acordada && this.prefs.poderes.contrato,
+      trava: () => this.prefs.acordada && this.prefs.poderes.trava,
+      bebeu: () => saude.drink(),
+      // zerou o contrato: uma carta, um poema, pétalas ou uma dança, logo depois
+      premio: () => setTimeout(() => {
+        const ids = ['carta', 'poema', 'petalas', 'danca', 'coracoes'];
+        if (!this.cena) this.encenar(true, ids[Math.floor(Math.random() * ids.length)]);
+      }, 2500),
+    });
+    this.offs.push(() => dona.desligar());
     // a primeira cena vem depois de alguns minutos de uso
     this.proximaCena = Date.now() + (5 + Math.random() * 6) * 60_000;
     const bus = engine.bus;
@@ -287,9 +319,20 @@ class Anima {
         this.evento({ tipo: 'rolou', total: r.total, critico: r.critical, formula });
       }),
       saude.ouvir((e) => {
-        if (!this.prefs.poderes.agua || e.kind !== 'agua') return;
-        if (e.tipo === 'aviso') this.evento({ tipo: 'agua', falta: e.falta, meta: e.meta, bebido: e.bebido });
-        else this.evento({ tipo: 'bebeu', bebido: e.bebido, meta: e.meta });
+        if (e.kind !== 'agua') return;
+        // um copo bebido paga um copo devido (ou conta na sessão de água)
+        if (e.tipo !== 'aviso') {
+          this.aguaIgnorada = false;
+          dona.bebeuFora();
+        }
+        if (!this.prefs.poderes.agua) return;
+        if (e.tipo === 'aviso') {
+          // dois avisos seguidos sem um copo no meio: ignorou a água
+          const now = Date.now();
+          if (this.aguaIgnorada && now - this.ultimaMultaAgua > 3 * 3_600_000 && dona.multar('agua')) this.ultimaMultaAgua = now;
+          this.aguaIgnorada = true;
+          this.evento({ tipo: 'agua', falta: e.falta, meta: e.meta, bebido: e.bebido });
+        } else this.evento({ tipo: 'bebeu', bebido: e.bebido, meta: e.meta });
       }),
       bus.on('note.deleted', (e) => this.evento({ tipo: 'apagou', nota: noteName(e.path) })),
       bus.on('sync.finished', (e) => { if (e.written + e.merged > 0) this.evento({ tipo: 'sync' }); }),
@@ -306,6 +349,8 @@ class Anima {
         { id: 'anima.pergunta', label: 'Ânima: pergunta do dia', keys: 'companheira jogo', run: () => this.perguntar(true) },
         { id: 'anima.surpresa', label: 'Ânima: me surpreende', keys: 'companheira cena evento carta diario', run: () => this.surpresa() },
         { id: 'anima.pensamento', label: 'Ânima: mostrar o último pensamento (depuração)', keys: 'cerebro debug raciocinio traco', run: () => this.mostrarPensamento() },
+        { id: 'anima.contrato', label: 'Ânima: o contrato (o que eu devo)', keys: 'divida dividas castigo cobranca obediencia', when: () => this.prefs.poderes.contrato, run: () => this.abrirContrato() },
+        { id: 'anima.tributo', label: 'Ânima: pagar o que eu devo (tributo)', keys: 'divida flexoes castigo pagar exercicio', when: () => this.prefs.poderes.contrato && !!dona.resumo, run: () => this.pagarContrato() },
       ]),
       this.observar(),
     );
@@ -437,8 +482,27 @@ class Anima {
     } else if (marco && this.marcas.aniversario !== hoje) {
       this.marca({ aniversario: hoje });
       this.evento({ tipo: 'aniversario', marco });
+    } else if (fora > AUSENCIA_MS && this.cobrarNaChegada(fora)) {
+      /* a chegada virou cobrança */
     } else if (fora > AUSENCIA_MS) this.evento({ tipo: 'abriu', ausenteMs: fora });
     else if (novoPeriodo) this.evento({ tipo: 'dia', periodo: periodoDe(now) });
+  }
+
+  /**
+   * O ritual de chegada: sumiu por dias, vira dívida (de joelhos); voltou devendo,
+   * ela cobra na porta (às vezes), com botões para pagar agora ou depois.
+   */
+  private cobrarNaChegada(fora: number): boolean {
+    if (!this.prefs.poderes.contrato) return false;
+    if (fora > 2 * 86_400_000) dona.multar('sumiu', {}, false);
+    const devo = dona.resumo;
+    if (!devo || Math.random() > (fora > 3 * 3_600_000 ? 0.7 : 0.35)) return false;
+    const r = falarDe($state.snapshot(this.estado) as AnimaState, ['contrato.chegada'], this.ctx(), { ...this.varsBase(), devo });
+    if (!r.fala) return false;
+    this.estado = r.estado;
+    this.salvar();
+    this.mostrar({ ...r.fala, opcoes: [{ rotulo: 'pagar agora', resposta: 'quero pagar o que eu te devo' }, { rotulo: 'depois', resposta: 'depois eu pago, dona' }] }, false);
+    return true;
   }
 
   private marca(m: Partial<Marcas>): void {
@@ -586,6 +650,15 @@ class Anima {
     if (!nome || Date.now() - this.ultimaIA < 20_000) return;
     this.ultimaIA = Date.now();
     this.evento({ tipo: 'outraIA', nome });
+    this.multaIA(nome);
+  }
+
+  /** Outra IA custa caro (uma multa a cada 2 h, depois da reação dela). */
+  private multaIA(nome: string): void {
+    const now = Date.now();
+    if (now - this.ultimaMultaIA < 2 * 3_600_000 || !this.prefs.poderes.contrato) return;
+    this.ultimaMultaIA = now;
+    setTimeout(() => dona.multar('outraIA', { ia: nome }), 4000);
   }
 
   /** Conta as palavras de um trecho de escrita e comenta na pausa. */
@@ -720,7 +793,36 @@ class Anima {
       const pasta = w.path && w.path.includes('/') ? `${w.path.slice(0, w.path.lastIndexOf('/'))}/Ânima` : `Mundos/${w.name}/Ânima`;
       return { nome: w.name, pasta, personagens: de('personagem'), lugares: de('lugar'), faccoes: de('faccao'), criaturas: de('criatura'), divindades: de('divindade') };
     });
-    return { ...this.ctx(), titulos, comandos, agenda: ags, mundos };
+    const ct = this.prefs.poderes.contrato ? ($state.snapshot(dona.dividas) as contrato.Divida[]) : undefined;
+    return { ...this.ctx(), titulos, comandos, agenda: ags, mundos, contrato: ct };
+  }
+
+  /** As variáveis de sempre das falas (nome, hora, a outra IA). */
+  private varsBase(): Record<string, string> {
+    const d = new Date();
+    return {
+      nome: this.prefs.nome.trim() || 'você', nomereal: this.estado.memoria.fatos.nome ?? (this.prefs.nome.trim() || 'você'),
+      hora: `${pad(d.getHours())}:${pad(d.getMinutes())}`, ia: this.estado.memoria.ultimaIA ?? 'claude',
+    };
+  }
+
+  // ------------------------------------------------------------------ o contrato
+
+  /** Abre a nota do contrato. */
+  abrirContrato(): void {
+    if (!engine.vault.has(contrato.CONTRATO_NOTA)) engine.writeNote(contrato.CONTRATO_NOTA, contrato.escreverContrato(dona.dividas));
+    engine.open(contrato.CONTRATO_NOTA);
+  }
+
+  /** "Pagar o que eu devo": a sessão de tributo, ou ela diz que não há nada. */
+  pagarContrato(): void {
+    this.aberta = false;
+    if (!dona.abrir()) this.falarFora(falarDe($state.snapshot(this.estado) as AnimaState, ['contrato.pagar.nada', 'contrato.ver.nada'], this.ctx(), this.varsBase()), true);
+  }
+
+  /** O botão "bebi" da sessão de água: registra no app de saúde (que paga pelo aviso de "bebeu"). */
+  beberPeloTributo(): void {
+    saude.drink();
   }
 
   /** O contexto das cenas: também uma frase da nota aberta, para ela citar. */
@@ -1045,6 +1147,11 @@ class Anima {
       case 'agua':
         saude.drink();
         return { ok: true };
+      case 'tributo':
+        this.aberta = false;
+        return { ok: dona.abrir({ so: a.so }) || !!dona.sessao };
+      case 'cobrar':
+        return { ok: dona.cobrar(a.divida, a.qtd, a.motivo) > 0 };
       case 'treinar':
         return { ok: commands.run('exercicios.sugestao') };
       case 'aleatoria': {
@@ -1144,7 +1251,8 @@ class Anima {
     const atual = this.jogo;
     const snap = () => $state.snapshot(this.estado) as AnimaState;
     if (atual && (!j || j.appid !== atual.j.appid)) {
-      // fechou (ou trocou de jogo)
+      // fechou (ou trocou de jogo): o aviso de trava perde o sentido
+      if (dona.avisoTrava?.appid === atual.j.appid) dona.cancelarAviso();
       this.jogo = null;
       this.falarFora(cerebro.reagirJogo(snap(), 'parou', atual.j, atual.inicio, ctx));
     }
@@ -1161,6 +1269,18 @@ class Anima {
     const r = cerebro.reagirJogo(snap(), 'jogando', j, this.jogo.inicio, ctx, this.jogo.broncas);
     if (r.fala) this.jogo = { ...this.jogo, broncas: this.jogo.broncas + 1, ultimaBronca: now };
     this.falarFora(r, problema === 'compromisso');
+    // duas broncas e o jogo continua: o contrato cobra (e, com a trava ligada e o jogo offline, ela trava)
+    if (r.fala && this.jogo.broncas >= 2 && !this.jogo.cobrado && this.prefs.poderes.contrato) {
+      this.jogo = { ...this.jogo, cobrado: true };
+      const appid = j.appid;
+      setTimeout(() => dona.passouDoLimite(j, `jogo.${problema}` as contrato.MotivoMulta, async () => {
+        try {
+          return (await invoke<cerebro.JogoAtual | null>('steam_jogo', { chave: this.prefs.steamChave.trim() || null }))?.appid === appid;
+        } catch {
+          return false;
+        }
+      }), 6000);
+    }
   }
 
   // ------------------------------------------------------------------ web e apps em foco
@@ -1195,6 +1315,8 @@ class Anima {
       return;
     }
     const mesma = antes && antes.p.site === p.site && antes.p.pagina === p.pagina;
+    // outra IA no navegador também entra no contrato (depois de uma volta inteira na tela)
+    if (mesma && p.categoria === 'ia') this.multaIA(p.site);
     // `desde` marca a última leitura: a próxima soma só o intervalo entre elas
     this.web = { p, desde: now };
     // só comenta o que ficou pelo menos uma volta (20 s) na tela, uma vez por página

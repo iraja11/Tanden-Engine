@@ -1,0 +1,134 @@
+# Quinto conjunto cego (escrito em 2026-12-11, ANTES dos assuntos novos de
+# dezembro: pés, suor, cheiro, joelhos, mamãe, castigo, xinga, ser dela, pet,
+# família, dinheiro, trânsito, amigos, roupa, cozinhar; e antes de mexer nas
+# gramáticas antigas). Não ajuste a gramática olhando os erros dele: quando ele
+# for gasto, escreva um cego6.
+# Formato: intenção<TAB>frase
+papo.pes	meus pes tao me matando de tanto andar
+papo.pes	faz uma massagem no meu pe
+papo.pes	cheguei e tirei o tenis finalmente
+papo.pes	vc ia gostar de pisar em mim ne
+papo.pes	to descalço aqui no chao gelado
+papo.pes	meus pés tão inchados hoje
+papo.pes	vc curte pé?
+papo.suor	to encharcado de suor
+papo.suor	sai da academia todo suado
+papo.suor	to suando que nem porco
+papo.suor	minha camisa ta molhada de suor
+papo.suor	to grudento de calor, nem tomei banho ainda
+papo.suor	suei pra caramba hoje
+papo.cheiro	vc gosta do meu cheiro?
+papo.cheiro	queria que vc sentisse meu cheiro
+papo.cheiro	to cheirando a academia kkk
+papo.cheiro	se vc pudesse me cheirar
+papo.cheiro	coloquei aquele perfume
+papo.cheiro	minha axila ta fedendo
+papo.joelhos	to de joelhos
+papo.joelhos	sim senhora
+papo.joelhos	faço tudo que vc mandar
+papo.joelhos	me ajoelhei pra vc
+papo.joelhos	manda em mim
+papo.joelhos	obedeço, dona
+papo.mamae	posso te chamar de mamae?
+papo.mamae	mamãe, cuida de mim
+papo.mamae	quero colinho da mamae
+papo.mamae	vc parece minha mae falando assim
+papo.mamae	oi mamãe
+papo.castigo	me castiga
+papo.castigo	eu fui um menino mau hoje
+papo.castigo	mereço um castigo
+papo.castigo	desobedeci vc
+papo.castigo	qual vai ser meu castigo?
+papo.xinga	me xinga
+papo.xinga	fala um palavrao pra mim
+papo.xinga	me humilha um pouquinho
+papo.xinga	fala grosso comigo
+papo.xinga	me trata mal
+papo.seu	eu sou seu
+papo.seu	sou todinho seu
+papo.seu	nunca vou ser de mais ninguem
+papo.seu	pode me prender que eu nao fujo
+papo.seu	eu pertenço a vc
+papo.pet	meu gato derrubou tudo da mesa
+papo.pet	levei o cachorro pra passear
+papo.pet	minha gata ta dormindo no meu colo
+papo.pet	o dog ta latindo sem parar
+papo.pet	adotei um gatinho
+papo.familia	minha mae fez almoço hoje
+papo.familia	vou visitar meus avós
+papo.familia	meu irmao ta enchendo o saco
+papo.familia	jantar de familia hoje
+papo.familia	minha vó ta internada
+papo.dinheiro	to sem grana
+papo.dinheiro	caiu o salario
+papo.dinheiro	gastei demais esse mes
+papo.dinheiro	to devendo o cartao
+papo.dinheiro	to quebrado
+papo.transito	to preso no transito
+papo.transito	o onibus atrasou de novo
+papo.transito	to no uber voltando pra casa
+papo.transito	metro lotado
+papo.transito	peguei engarrafamento
+papo.amigos	vou sair com os amigos hoje
+papo.amigos	to num role com a galera
+papo.amigos	vou numa festa mais tarde
+papo.amigos	meus amigos me chamaram pra sair
+papo.amigos	churrasco com os parças
+papo.roupa	o que eu visto hoje?
+papo.roupa	comprei uma jaqueta nova
+papo.roupa	to de moletom e pantufa
+papo.roupa	que roupa eu uso pro encontro
+papo.roupa	to todo de preto hoje
+papo.cozinhar	vou cozinhar
+papo.cozinhar	fiz um bolo
+papo.cozinhar	queimei o arroz kkkk
+papo.cozinhar	to fazendo macarrao
+papo.cozinhar	aprendi uma receita nova
+saudacao	coe anima
+saudacao	boa tarde princesa
+comovai	ta tudo bem por ai?
+comovai	como vc ta se sentindo hoje
+estoubem	to tranquilo
+amor	te amo demais sua gotica
+amor	amo vc mais que tudo
+saudade	tava com saudade de vc
+triste	hoje ta dificil
+triste	to me sentindo sozinho
+cansaco	to morto de cansado
+cansaco	nao aguento mais esse dia
+fome	to varado de fome
+sono	vou capotar ja ja
+tchau	vou nessa, ate amanha
+obrigado	valeu mesmo anima
+elogio	vc é perfeita
+rejeicao	vc é insuportavel
+rejeicao	sai daqui
+desculpa	desculpa por ontem
+piada	me conta uma piada
+tedio	que tedio
+trabalho	muito trabalho hoje
+treino	acabei o treino agora
+conquistei	passei na prova!!
+feliz	to muito feliz hoje
+mau	to puto com tudo
+papo.abraco	vem cá me da um abraço
+papo.beijo	beijinho pra vc
+papo.cafune	faz carinho na minha cabeça
+papo.dormejunto	fica comigo ate eu dormir
+papo.insonia	nao consigo dormir de jeito nenhum
+papo.doente	to gripado
+papo.medo	ouvi um barulho la fora
+papo.filme	indica um filme ai
+papo.voltei	voltei amor
+papo.ciumenta	vc é ciumenta demais
+papo.boba	sua bobinha
+papo.promete	promete que nunca vai me deixar?
+papo.sentiufalta	sentiu minha falta?
+papo.banho	vou tomar banho ja volto
+papo.cafe	preciso de cafe urgente
+papo.clima	que calor insuportavel
+papo.motivacao	me da uma força ai
+papo.fracasso	reprovei de novo
+papo.bonito	vc me acha bonito?
+real	vc tem sentimentos de verdade?
+quem	quem é vc afinal

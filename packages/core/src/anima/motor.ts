@@ -206,6 +206,22 @@ export const lembrar = (s: AnimaState, f: Fala | null): AnimaState =>
       }
     : s;
 
+/**
+ * A fala do primeiro grupo que tiver linha que sirva, já temperada e guardada
+ * entre as recentes (para o app falar de grupos próprios: contrato, tributo, trava).
+ */
+export function falarDe(estado: AnimaState, grupos: readonly string[], ctx: AnimaCtx, vars: Vars = {}): Reacao {
+  const humor = humorDe(estado, ctx.now, ctx.intensidade);
+  for (const g of grupos) {
+    const f = escolher(g, estado, humor, ctx, vars);
+    if (f) {
+      const t = temperar(f, ctx);
+      return { estado: { ...lembrar(estado, t), falou: ctx.now }, fala: t };
+    }
+  }
+  return { estado, fala: null };
+}
+
 /** Uma linha qualquer de um grupo, sem filtro de humor (títulos, botões, avisos). */
 export function qualquer(grupo: string, ctx: Pick<AnimaCtx, 'rand' | 'intensidade'>, vars: Vars = {}): string | null {
   const ok = (banco().falas[grupo] ?? []).filter((l) => typeof l === 'string' || !l.i || l.i <= ctx.intensidade);

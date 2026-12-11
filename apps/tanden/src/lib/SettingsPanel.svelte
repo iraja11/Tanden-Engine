@@ -6,6 +6,8 @@
   import { pop, vanish } from './motion';
   import { CHAVES_DO_PROMPT, INTENSIDADES, PROMPT_PADRAO } from '@tanden/core';
   import { anima } from './anima/anima.svelte';
+  import { dona } from './anima/dona.svelte';
+  import { desktop } from './platform';
   import { ollama } from './ollama.svelte';
 
   // Aparência e sons. Tudo vale na hora e fica salvo neste aparelho.
@@ -451,6 +453,25 @@
             onchange={(e) => anima.set({ steamChave: e.currentTarget.value.trim() })} />
         </div>
         <p class="hint">Sem chave ela já vê o jogo aberto e se ele é single ou multiplayer. A chave (steamcommunity.com/dev/apikey) só serve para saber se você está numa partida online agora; fica só neste aparelho.</p>
+      {/if}
+      <div class="row">
+        <span class="lbl">Contrato</span>
+        <label class="switch">
+          <input type="checkbox" checked={anima.prefs.poderes.contrato} onchange={(e) => pick(() => anima.set({ poderes: { ...anima.prefs.poderes, contrato: e.currentTarget.checked } }))} />
+          <span>ela anota o que você deve (jogo na hora errada, outra IA, água ignorada, castigo pedido) na nota Ânima/Contrato e cobra em flexões, prancha, água e massagem nos pés dela{dona.resumo ? ` · devendo: ${dona.resumo}` : ''}</span>
+        </label>
+      </div>
+      {#if anima.prefs.poderes.contrato && desktop}
+        <div class="row">
+          <span class="lbl">Trava</span>
+          <label class="switch">
+            <input type="checkbox" checked={anima.prefs.poderes.trava} onchange={(e) => pick(() => anima.set({ poderes: { ...anima.prefs.poderes, trava: e.currentTarget.checked } }))} />
+            <span>jogo offline na hora errada, depois de duas broncas: 60 s de aviso, o jogo congela e a tela é dela até você pagar</span>
+          </label>
+        </div>
+        {#if anima.prefs.poderes.trava}
+          <p class="hint">Só com intensidade obsessiva ou acima, no máximo 3 vezes por dia. Jogo online (ou multiplayer sem a chave da Steam para saber) nunca congela: vira dívida. Palavra de segurança: escreva "vermelho" ou segure Esc por 5 s, solta na hora e sem castigo. Em 15 minutos solta sozinho. No Windows só a janela trava (o jogo não pausa).</p>
+        {/if}
       {/if}
       <div class="row">
         <span class="lbl">Passeios</span>
