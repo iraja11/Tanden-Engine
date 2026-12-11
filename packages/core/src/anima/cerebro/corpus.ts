@@ -247,6 +247,23 @@ export const GRAMATICA: Record<string, string[]> = {
     'deixa eu pagar', 'tô pronto pra pagar', 'tô pronta pra pagar', 'pagar dívida', 'vou pagar com flexão', 'quero pagar o castigo', 'vou cumprir o castigo', 'cumprir minha pena', 'me faz pagar',
     'conta minhas flexões', 'vou fazer os agachamentos que eu devo', 'quero zerar o contrato', 'paga tudo agora', 'bora tributo',
   ],
+  // os caprichos (caprichos.ts): o que ela te pede, o que falta, e "fiz"
+  'capricho.pedir': [
+    'me pede (alguma|qualquer) coisa', '(quer|deseja) que eu faça (alguma coisa|algo) (por você|pra você|)[?]', 'me dá (uma tarefa|um capricho|uma missão|uma ordem|um desafio)',
+    'o que eu posso fazer (por você|pra você)[?]', 'manda eu fazer (alguma coisa|algo)', 'tem algum (desejo|capricho|pedido) pra mim[?]', 'pede o que (você quiser|quiser)', 'faz um pedido pra mim',
+    'o que você quer que eu faça[?]', 'quero fazer alguma coisa por você', 'qual (é |)seu desejo (hoje|agora|)[?]', 'tô às suas ordens', 'me pede algo (estranho|diferente|bobo|romântico|difícil)',
+    'quero um capricho seu', 'me manda fazer alguma coisa', 'inventa uma tarefa pra mim', 'me testa', 'o que a dona quer hoje[?]', 'pede que eu faço', 'me dá uma missão (estranha|qualquer|)',
+  ],
+  'capricho.ver': [
+    'o que você me pediu (mesmo|hoje|)[?]', '(quais são|me mostra) (os |)(seus|teus|meus) (caprichos|pedidos)', 'o que eu ainda tenho que fazer pra você[?]', 'o que falta eu fazer pra você[?]',
+    'lista (dos|de) caprichos', 'esqueci o que você pediu', 'qual era (o pedido|o capricho)[?]', 'o que você queria que eu fizesse[?]', 'tem algum pedido seu pendente[?]',
+    'quantos caprichos eu (já |)cumpri[?]', 'minha devoção', 'abre (os|meus) caprichos', 'o que você pediu ontem[?]', 'me lembra o que você pediu', 'o que eu tô te devendo de pedido[?]',
+  ],
+  'capricho.feito': [
+    'fiz o que você pediu', '(já |)fiz (aquilo|o pedido|o capricho|o que você mandou)', 'cumpri (o pedido|o capricho|o que você pediu|seu pedido)', 'pronto, fiz', 'tá feito o que você pediu',
+    'fiz o seu capricho', 'fiz tudo que você pediu', 'pedido cumprido', 'já cumpri', 'fiz, dona', 'fiz exatamente o que você mandou', 'terminei o que você pediu', 'fiz aquilo que você queria',
+    'já fiz sua tarefa', 'pode riscar da lista', 'fiz o desafio', 'cumpri a missão', 'fiz o que a dona mandou',
+  ],
   'cmd.treinar': [
     '(bora|vamos|quero) (treinar|malhar|me exercitar) (agora|hoje|)',
     '(começa|inicia|me passa) (um treino|o treino de hoje|o treino sugerido)',

@@ -50,7 +50,7 @@ use "Ânima: mostrar o último pensamento" na paleta) para ver o raciocínio:
 | `giria.ts` | Gíria e expressão brasileira por intenção ("tô pregado", "bateu a larica", "levei um toco", "tô uma fera", "paguei mico"). A rede entende a *forma* de qualquer palavra, mas só aprende o *sentido* das que aparecem num exemplo rotulado: é aqui que ela aprende. |
 | `vocabulario.dat.ts` | ~49 mil palavras reais do português (legendas do OpenSubtitles via FrequencyWords, MIT; e Tatoeba) que o corretor **não** conserta. Sem isso, "pregado" virava "pesado" e "fossa" virava "fosse" antes de chegar na rede. Gerado por `scripts/anima-cerebro/vocabulario.mjs`. |
 | `classificador.ts` | O classificador de intenções: embedding bag de palavras, pares, pedaços de 3–4 letras e marcas (hash em 2¹⁸), camada oculta opcional, softmax com temperatura calibrada. Treino SGD, corte das linhas fracas com retreino, **quantização de produto** (32 floats → 8 bytes por linha) e índices em varint. O modelo inteiro tem ~270 KB. |
-| `corpus.ts` | A gramática que gera o treino (`(a\|b)`, `[opcional]`, `{slot}`) e o gerador de ruído (gíria, erro de digitação por teclado, sem acento, vocativo, "pfv", palavrão, emoji). as intenções antigas (com os `papo.*` de `papo.ts` e o diálogo de `gramatica-dialogo.ts`, 163 ao todo, com `contrato.ver` e `contrato.pagar` do [contrato](anima-dona.md)), incluindo o bate-papo (`comovai`, `estoubem`, `comofoi`, `presenca`, `etu`, `humordela`, `concorda`, `espanto`, `risada`, `contamais`, `opiniaogeral`, `desabafo`, `capacidades`, `jogar`, `surpresa`, `perguntame`). Cada uma responde com o grupo `conversa.<intenção>` do cofre de falas. |
+| `corpus.ts` | A gramática que gera o treino (`(a\|b)`, `[opcional]`, `{slot}`) e o gerador de ruído (gíria, erro de digitação por teclado, sem acento, vocativo, "pfv", palavrão, emoji). as intenções antigas (com os `papo.*` de `papo.ts` e o diálogo de `gramatica-dialogo.ts`, 166 ao todo, com `contrato.ver` e `contrato.pagar` do [contrato](anima-dona.md) e `capricho.pedir`, `capricho.ver` e `capricho.feito` dos [caprichos](anima-caprichos.md)), incluindo o bate-papo (`comovai`, `estoubem`, `comofoi`, `presenca`, `etu`, `humordela`, `concorda`, `espanto`, `risada`, `contamais`, `opiniaogeral`, `desabafo`, `capacidades`, `jogar`, `surpresa`, `perguntame`). Cada uma responde com o grupo `conversa.<intenção>` do cofre de falas. |
 | `modelo.ts` / `modelo.dat.ts` | O léxico do corretor (gramática + todas as palavras do cofre) e o modelo treinado, carregados sob demanda. |
 | `entidades.ts` | Recorte do pedido (tira verbos, vocativos e cauda), notas por semelhança (igualdade, palavras com radical e erro, trigramas) com detecção de ambiguidade, duração, dados, telas, tema e casamento com **qualquer comando da paleta** (peso por raridade, IDF). |
 | `semantica.ts` | O que o pedido significa: estudo, encontro (com a pessoa e se é suspeita), saúde, trabalho, exercício, família, IA rival… |
@@ -146,7 +146,7 @@ te passou um remédio". Frase sobre ela ("você é chata") nunca é espelhada.
 
 **Memória por significado.** A rede guarda a cabeça que imita o professor
 (projeção int8 de 384 → 1024). `vetorDaRede` dá o significado de uma frase;
-com semelhança de cosseno acima de 0,85 com algo que você disse antes (o espaço do professor é comprimido: frases sem relação ficam em 0,75–0,82), ela
+com semelhança de cosseno acima de 0,84 com algo que você disse antes (o espaço do professor é comprimido: frases sem relação ficam em 0,68–0,78), ela
 lembra: "você falou de algo parecido ontem". Isso pega "levei uma bronca do meu
 patrão" ↔ "meu chefe brigou comigo", sem palavra em comum.
 
@@ -218,9 +218,12 @@ e `-cego3.txt`. O cego2 **deixou de ser cego** quando o `giria.ts` foi escrito
 olhando os erros dele: hoje é teste de regressão das gírias. O cego3 foi escrito
 antes do `giria.ts` e nunca usado para ajustar nada. O **cego4** (163 frases)
 foi escrito antes do gerente de diálogo, das paráfrases e do professor novo, e
-nunca foi usado para ajustar gramática: é o número honesto de hoje. Quando ele
-também for gasto, escreva um cego5 antes de mexer (o `avaliar` acha sozinho
-`-cego5.txt`, `-cego6.txt`...).
+nunca foi usado para ajustar gramática. O **cego5** (128 frases) foi escrito
+antes dos 15 assuntos de papo novos (`papo.pes`, `papo.suor`, `papo.pet`,
+`papo.familia`...) e antes de mexer nas gramáticas antigas: 48 frases de
+intenções antigas e 80 dos assuntos novos, que nenhum modelo anterior conhecia.
+Ele não cobre o contrato nem os caprichos. É o número honesto de hoje. Quando ele também for gasto, escreva um cego6 antes de mexer (o
+`avaliar` acha sozinho `-cego6.txt`, `-cego7.txt`...).
 
 O `rede.py` treina, corta as linhas fracas (`--corte`; com 250 mil fica com todas), quantiza por
 produto e reaprende por cima, passa as matrizes para int8, calibra a
@@ -232,13 +235,19 @@ Opções: `--d`, `--camadas`, `--cabecas`, `--ffn`, `--epocas`, `--corte`.
 `node scripts/anima-cerebro/rede.mjs avaliar` mede a rede, o conjunto e o
 antigo nas frases reais e nos dois cegos, e o tempo por mensagem. Hoje:
 
-| | reais | cego | cego2 (gíria, regressão) | cego3 | cego4 (honesto) |
-| --- | --- | --- | --- | --- | --- |
-| só o modelo antigo, antes da rede | 98,5% | 93,5% | 54,8% | — | — |
-| rede destilada, sem `giria.ts` | 99,6% | 96,3% | 66,7% | — | — |
-| rede + antigo, professor mpnet, sem paráfrases | 98,9% | 95,4% | 94,6% | 99,0% | 90,8% |
-| rede + antigo, professor mpnet, com paráfrases | 98,5% | 97,2% | 95,7% | 100% | 90,8% |
-| **rede + antigo (o app): BGE-M3 + paráfrases** | **98,5%** | **97,2%** | **92,5%** | **99,0%** | **92,0%** |
+| | reais | cego | cego2 (gíria, regressão) | cego3 | cego4 | cego5 (honesto) |
+| --- | --- | --- | --- | --- | --- | --- |
+| só o modelo antigo, antes da rede | 98,5% | 93,5% | 54,8% | — | — | — |
+| rede destilada, sem `giria.ts` | 99,6% | 96,3% | 66,7% | — | — | — |
+| rede + antigo, professor mpnet, sem paráfrases | 98,9% | 95,4% | 94,6% | 99,0% | 90,8% | — |
+| rede + antigo, professor mpnet, com paráfrases | 98,5% | 97,2% | 95,7% | 100% | 90,8% | — |
+| rede + antigo, BGE-M3 + paráfrases, 146 intenções | 98,5% | 97,2% | 92,5% | 99,0% | 92,0% | 35,9% |
+| **rede + antigo (o app): 166 intenções, paráfrases novas** | **98,5%** | **98,1%** | **91,4%** | **100%** | **90,8%** | **96,1%** |
+
+No cego5, o modelo anterior acertava 46 das 48 frases de intenções antigas e
+nenhuma das 80 dos assuntos novos (ele não os conhecia). O atual acerta 123 de 128. O cego4
+caiu 2 frases (de 150 para 148 de 163) e o cego2 1 frase: o preço de 20
+intenções a mais, algumas perto das antigas.
 
 O cego2 e o cego3 foram ajustados (direta ou indiretamente) na época do mpnet,
 por isso favorecem ele; no cego4, o único que ninguém viu, o BGE-M3 ganha. A

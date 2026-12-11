@@ -27,6 +27,7 @@ import {
 import type { EventInput } from '../../agenda/model';
 import { crescer } from './arco';
 import { cobrar, multa, obediencia, reincidencia, resumoDividas, TRIBUTOS, type Divida, type TipoTributo } from '../contrato';
+import { abertos, alvo, aplicar, comoProva, devocao, guardaDe, lotado, minimoDe, novoCapricho, placar, prazoTexto, resumoCaprichos, type Capricho, type OpCapricho, type Sinais } from '../caprichos';
 import { aulasDoDia, aulasNaAgenda, faixaDaNota, fimDoSemestre, gradeEmTexto, juntarGrade, lerGrade, lerNota, lerPresenca, lerSeFaz, notaEmTexto, perguntaAulas, semestreVencido, type Faculdade } from './faculdade';
 import { converter, datas } from './capacidades';
 import { assuntoRecente, mensagemAnterior, reintitular, registrarMensagem, ultimoDela } from './dialogo';
@@ -60,6 +61,8 @@ export interface CtxCerebro extends AnimaCtx {
   modelo?: Modelo | null;
   /** o contrato (dívidas com ela); undefined = o poder do contrato está desligado */
   contrato?: readonly Divida[];
+  /** os caprichos (o que ela te pediu) e o que o app mede; undefined = o poder está desligado */
+  caprichos?: { lista: readonly Capricho[]; sinais: Sinais };
 }
 
 export type Acao =
@@ -89,7 +92,9 @@ export type Acao =
   /** abre a sessão de tributo (pagar o contrato); `so` limita os tipos cobrados */
   | { tipo: 'tributo'; so?: TipoTributo[] }
   /** anota uma dívida nova no contrato */
-  | { tipo: 'cobrar'; divida: TipoTributo; qtd: number; motivo: string };
+  | { tipo: 'cobrar'; divida: TipoTributo; qtd: number; motivo: string }
+  /** um capricho: novo, a sua resposta a um (aceito, feito, entrega...) ou só "ela falou dele agora" */
+  | { tipo: 'capricho'; op: 'novo' | 'falou' | OpCapricho; em: number; novo?: Capricho; texto?: string };
 
 export interface ResultadoAcao {
   ok: boolean;
@@ -680,6 +685,127 @@ function pensarUm(estado: AnimaState, msg: string, ctx: CtxCerebro): Pensamento 
     }
   }
 
+  // 2d. os caprichos: o que ELA te pede ("me pede alguma coisa", "fiz o que você pediu", "o que você me pediu?"),
+  // e as respostas curtas ao capricho de que ela acabou de falar ("sim, dona", "fiz", "ainda não", o poema colado)
+  {
+    const cp = ctx.caprichos;
+    const dk = msg.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+    const antes = rotulo;
+    const sobre = /\b(pediu|pedido|pedidos|capricho|caprichos)\b/;
+    if (/^fiz: /.test(dk) || (/\b(fiz|cumpri|ja fiz|feito)\b/.test(dk) && sobre.test(dk) && !/\b(nao|ainda nao) fiz\b/.test(dk))) rotulo = 'capricho.feito';
+    else if (/\b(ainda nao fiz|nao fiz|esqueci|nao deu)\b/.test(dk) && sobre.test(dk)) rotulo = 'capricho.esqueci';
+    else if (/\b(nao vou fazer|nao vou cumprir|agora nao)\b/.test(dk) && sobre.test(dk)) rotulo = 'capricho.recusa';
+    else if (/\b(vou fazer|vou cumprir)\b/.test(dk) && sobre.test(dk)) rotulo = 'capricho.aceito';
+    else if (/\b(me )?(pede|pedir|peca|pedi) (alguma|qualquer|uma) coisa( pra mim)?( fazer)?\b|\bme da (uma|um) (tarefa|capricho|missao|ordem)\b|\bquer que eu faca (alguma coisa|algo)( por voce| pra voce)?\b|\bmanda eu fazer (alguma coisa|algo)\b/.test(dk)) rotulo = 'capricho.pedir';
+    else if (/\bo que (voce|vc|tu) (me )?pediu\b|\b(meus|seus|os|teus) caprichos\b|\bo que (falta|eu tenho que|eu preciso) fazer pra (voce|vc|ti)\b/.test(dk)) rotulo = 'capricho.ver';
+    // a resposta curta (ou o texto entregue) ao capricho de que ela acabou de falar
+    const al = cp ? alvo(cp.lista, ctx.now) : null;
+    if (cp && al && !rotulo.startsWith('capricho.') && (!rotulo.startsWith('cmd.') || conf < 0.8)) {
+      const curta = t.tokens.length <= 8;
+      const pedindo = al.estado === 'aberto' && al.cobrou === 0;
+      const FIZ = /^(fiz|ja fiz|ja|feito|pronto|prontinho|cumpri|fiz sim|claro que fiz|sim,? fiz|acabei|terminei|consegui|ta feito|fiz sim senhora|fiz dona)\b/;
+      const SIM = /^(sim|s|ss|ok|okay|ta|ta bom|pode deixar|claro|vou|vou sim|vou fazer|beleza|blz|combinado|sim senhora|sim dona|com certeza|aham|uhum|fechado|tudo bem|certo|pode ser|bora|ja vou|to indo|agora mesmo|as suas ordens)\b/;
+      const AINDA = /^(ainda nao|nao fiz|nao deu|esqueci|foi mal|desculpa|perdao|nao consegui|ja ja|daqui a pouco|mais tarde|depois|calma)\b/;
+      const NAO = /^(nao|n|nao quero|nao vou|me recuso|nem pensar|jamais|nunca|nem a pau|de jeito nenhum)\b/;
+      const RECUSA = /^(nao vou|nao quero|me recuso|nem pensar|jamais|nem a pau|de jeito nenhum)\b/;
+      const resposta = FIZ.test(dk) || SIM.test(dk) || AINDA.test(dk) || NAO.test(dk);
+      const nPal = msg.trim().split(/\s+/).filter(Boolean).length;
+      const ENTREGA_OK = new Set(['amor', 'elogio', 'saudade', 'feliz', 'eco', 'ideia', 'musica', 'conquistei', 'risada', 'espanto']);
+      const entrega = comoProva(al) === 'texto' && !(curta && resposta) && !/\?\s*$/.test(msg) && nPal >= Math.max(1, minimoDe(al)) && (nPal >= 10 || conf < 0.7 || ENTREGA_OK.has(rotulo) || rotulo.startsWith('papo.'));
+      if (entrega) rotulo = 'capricho.entrega';
+      else if (curta && pedindo) {
+        if (FIZ.test(dk)) rotulo = 'capricho.feito';
+        else if (RECUSA.test(dk) || NAO.test(dk)) rotulo = 'capricho.recusa';
+        else if (SIM.test(dk) || AINDA.test(dk)) rotulo = 'capricho.aceito';
+      } else if (curta) {
+        if (FIZ.test(dk) || SIM.test(dk)) rotulo = 'capricho.feito';
+        else if (RECUSA.test(dk)) rotulo = 'capricho.recusa';
+        else if (AINDA.test(dk) || NAO.test(dk)) rotulo = 'capricho.esqueci';
+      }
+    }
+    if (rotulo !== antes) traco.push(`regra dos caprichos: ${antes} → ${rotulo}${al ? ` (falando de: ${al.texto})` : ''}`);
+    if (rotulo.startsWith('capricho.')) {
+      if (!cp) return so(['capricho.desligado']);
+      const lista = cp.lista;
+      const now = ctx.now;
+      const vv = (c: Capricho, extra: Vars = {}): Vars => ({ capricho: c.texto, prazo: prazoTexto(c.ate, now), ...extra });
+      const limpas = (v: Vars) => Object.fromEntries(Object.entries(v).filter((e): e is [string, string | number] => e[1] !== undefined && e[1] !== ''));
+      const com = (r: Pensamento, acao: Acao): Pensamento => ({ ...r, acao });
+      const falou = (c: Capricho): Acao => ({ tipo: 'capricho', op: 'falou', em: c.em });
+      if (rotulo === 'capricho.pedir') {
+        if (lotado(lista, ctx.intensidade)) {
+          const o = abertos(lista).sort((a, b) => a.em - b.em)[0]!;
+          traco.push(`caprichos: já tem ${abertos(lista).length} em aberto`);
+          return com(so(['capricho.lotado'], vv(o)), falou(o));
+        }
+        const novo = novoCapricho(lista, { now, intensidade: ctx.intensidade, rand: ctx.rand, sinais: cp.sinais, pedido: true });
+        if (!novo) return so(['capricho.pedir.nada']);
+        traco.push(`caprichos: novo (${novo.id}): ${novo.texto}`);
+        const r = so([`capricho.pede.${novo.id}`], vv(novo), [
+          { rotulo: 'sim, dona', resposta: 'vou fazer o que você pediu' },
+          { rotulo: 'agora não', resposta: 'agora não vou fazer o que você pediu' },
+        ]);
+        if (!r.fala) return so(['capricho.pedir.nada']);
+        return com(r, { tipo: 'capricho', op: 'novo', em: novo.em, novo });
+      }
+      if (rotulo === 'capricho.ver') {
+        const ab = abertos(lista);
+        const pl = placar(lista, now);
+        const dev = devocao(lista, now);
+        traco.push(`caprichos: ${ab.length} em aberto · ${pl.feitos}/${pl.total} na semana${dev !== null ? ` · devoção ${dev}%` : ''}`);
+        if (!ab.length) return so(['capricho.ver.nada'], limpas({ feitos: pl.feitos || undefined, devocao: dev ?? undefined }));
+        const r = so(dev !== null && dev < 50 ? ['capricho.ver.mal', 'capricho.ver'] : ['capricho.ver'], limpas({ lista: resumoCaprichos(lista, now), n: ab.length, feitos: pl.feitos || undefined, devocao: dev ?? undefined }));
+        return ab.length === 1 ? com(r, falou(ab[0]!)) : r;
+      }
+      // as respostas: precisam de um capricho
+      const ab = abertos(lista);
+      let c = al;
+      const fizX = /^fiz: (.+)$/.exec(dk);
+      if (fizX) {
+        const semAc = (x: string) => x.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+        c = ab.find((x) => semAc(x.texto).startsWith(fizX[1]!.slice(0, 30))) ?? c;
+      }
+      if (!c) {
+        if (!ab.length) return so(['capricho.nada']);
+        if (ab.length === 1) c = ab[0]!;
+        else if (rotulo === 'capricho.feito') {
+          traco.push(`caprichos: ${ab.length} em aberto, pergunto qual`);
+          return so(['capricho.qual'], {}, ab.slice(0, 4).map((x) => ({ rotulo: x.texto.length > 38 ? `${x.texto.slice(0, 36)}…` : x.texto, resposta: `fiz: ${x.texto}` })));
+        } else c = [...ab].sort((a, b) => b.falouEm - a.falouEm || b.em - a.em)[0]!;
+      }
+      const OPS: Record<string, OpCapricho> = { 'capricho.feito': 'feito', 'capricho.esqueci': 'esqueci', 'capricho.recusa': 'recusa', 'capricho.aceito': 'aceito', 'capricho.entrega': 'entrega' };
+      const op = OPS[rotulo];
+      if (op) {
+        const texto = op === 'entrega' ? msg.trim() : '';
+        const { res } = aplicar(lista, c.em, op, now, texto, cp.sinais);
+        const a: Acao = { tipo: 'capricho', op, em: c.em, ...(texto ? { texto } : {}) };
+        traco.push(`caprichos: ${op} → ${res.r} (${c.texto})`);
+        switch (res.r) {
+          case 'ok': {
+            if (op === 'aceito') return com(so([`capricho.aceito.${c.cat}`, 'capricho.aceito'], vv(c)), a);
+            if (op === 'recusa') return com(so(['capricho.recusa'], vv(c)), a);
+            if (op === 'entrega') {
+              const g = guardaDe(c);
+              const ent = texto.replace(/\s+/g, ' ').slice(0, 90);
+              return com(so([...(g ? [`capricho.entrega.${g}`] : []), `capricho.entrega.${c.id}`, `capricho.entrega.${c.cat}`, 'capricho.entrega'], vv(c, { entrega: ent })), a);
+            }
+            const desconfia = comoProva(c) === 'palavra' && ctx.intensidade >= 2 && ctx.rand() < 0.25;
+            return com(so([...(desconfia ? ['capricho.feito.desconfia'] : []), `capricho.feito.${c.id}`, `capricho.feito.${c.cat}`, 'capricho.feito'], vv(c)), a);
+          }
+          case 'mostra': return com(so(['capricho.mostra'], vv(c, { min: minimoDe(c) })), a);
+          case 'naovi': return com(so(['capricho.naovi'], vv(c, { valor: res.valor, meta: res.meta })), falou(c));
+          case 'cedo': return com(so(['capricho.cedo'], vv(c)), falou(c));
+          case 'semnota': return com(so(['capricho.semnota'], vv(c)), falou(c));
+          case 'curta': return com(so(['capricho.entrega.curta'], vv(c, { min: res.min })), falou(c));
+          case 'adiado': return com(so(['capricho.esqueci.adia'], vv(res.c)), a);
+          case 'ainda': return com(so(['capricho.esqueci.ainda'], vv(res.c)), a);
+          case 'falhou': return com(so(['capricho.esqueci.falhou'], vv(c)), a);
+          case 'nada': return so(['capricho.nada']);
+        }
+      }
+    }
+  }
+
   // 2b. a mensagem reage ao que ela acabou de dizer? ("ela quem?", "mais uma", "e você?", "eu nunca disse isso")
   if (!rotulo.startsWith('cmd.') || conf < 0.6) {
     const seg = seguimento(s, t, msg, rotulo, conf, ctx.now);
@@ -824,7 +950,7 @@ function pensarUm(estado: AnimaState, msg: string, ctx: CtxCerebro): Pensamento 
 /** Quando o que a pessoa conta pode lembrar algo de outro dia. */
 const LEMBRA_PARECIDO = new Set(['eco', 'desabafo', 'triste', 'mau', 'cansaco', 'feliz', 'conquistei', 'trabalho', 'treino', 'fome', 'sono', 'tedio', 'saudade']);
 /** Semelhança mínima de sentido (cosseno no espaço do professor) para ela ligar duas frases. */
-export const PARECIDO = 0.85;
+export const PARECIDO = 0.84;
 
 const DIAS_SEMANA = ['no domingo', 'na segunda', 'na terça', 'na quarta', 'na quinta', 'na sexta', 'no sábado'];
 const diaCivil = (ms: number) => {

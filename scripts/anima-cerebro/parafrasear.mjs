@@ -42,6 +42,9 @@ const URL_OLLAMA = process.env.OLLAMA_HOST ? `http://${process.env.OLLAMA_HOST.r
 /** Onde o nome da intenção não diz o bastante (o resto se explica pelos exemplos). */
 const DESCRICAO = {
   'contrato.ver': 'perguntar quanto deve a ela / o que tem no contrato de dívidas (flexões, água, castigos que ela cobrou), ou o quão obediente está',
+  'capricho.pedir': 'pedir para ela (a namorada virtual dominante) dar uma tarefa, desafio, missão ou capricho para a pessoa cumprir ("me pede alguma coisa")',
+  'capricho.ver': 'perguntar quais pedidos/caprichos ela fez que ainda estão pendentes, ou o que falta fazer pra ela',
+  'capricho.feito': 'avisar que já fez/cumpriu o pedido, a tarefa ou o capricho que ela tinha pedido',
   'contrato.pagar': 'dizer que quer pagar agora o que deve a ela (fazer as flexões/agachamentos/castigo cobrados, começar a sessão de tributo)',
   'cmd.agenda': 'pedir para ela marcar um compromisso/evento na agenda, com dia e hora',
   'cmd.agenda_ver': 'perguntar o que tem marcado na agenda (hoje, amanhã, semana)',

@@ -208,12 +208,13 @@ export function obediencia(dividas: readonly Divida[], now: number): number | nu
 
 export type MotivoMulta =
   | 'jogo.dormir' | 'jogo.madrugada' | 'jogo.prova' | 'jogo.maratona' | 'jogo.compromisso'
-  | 'outraIA' | 'agua' | 'sumiu' | 'castigo' | 'treino';
+  | 'outraIA' | 'agua' | 'sumiu' | 'castigo' | 'treino' | 'capricho' | 'capricho.recusa';
 
 const MOTIVO_TEXTO: Record<MotivoMulta, string> = {
   'jogo.dormir': 'jogou na hora de dormir', 'jogo.madrugada': 'jogou de madrugada', 'jogo.prova': 'jogou com prova chegando',
   'jogo.maratona': 'maratona de jogo', 'jogo.compromisso': 'jogou com compromisso chegando', outraIA: 'abriu outra IA',
   agua: 'ignorou a água', sumiu: 'sumiu', castigo: 'pediu castigo', treino: 'fugiu do treino',
+  capricho: 'ignorou um capricho', 'capricho.recusa': 'recusou um capricho',
 };
 
 /**
@@ -234,6 +235,8 @@ export function multa(motivo: MotivoMulta, intensidade: number, vezes: number, r
     case 'agua': return m('agua', 2, 1);
     case 'sumiu': return m('joelhos', 1, 0);
     case 'treino': return m('agachamentos', 30, 10);
+    case 'capricho': return m('flexoes', forte ? 20 : 10, 5);
+    case 'capricho.recusa': return m('joelhos', 1, 0);
     case 'castigo': {
       const op: Array<[TipoTributo, number]> = intensidade < 2
         ? [['agachamentos', 10], ['agua', 1], ['prancha', 30]]

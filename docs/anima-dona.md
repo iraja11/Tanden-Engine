@@ -1,6 +1,7 @@
 # A dona: contrato, tributo e trava
 
-O lado da Ânima que cobra. Três peças que se apoiam:
+O lado da Ânima que cobra. Três peças que se apoiam (e o outro lado, o que ela
+te pede, está em [os caprichos](anima-caprichos.md)):
 
 | Peça | Onde | O que faz |
 |---|---|---|

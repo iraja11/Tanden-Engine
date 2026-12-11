@@ -7,6 +7,7 @@
   import { CHAVES_DO_PROMPT, INTENSIDADES, PROMPT_PADRAO } from '@tanden/core';
   import { anima } from './anima/anima.svelte';
   import { dona } from './anima/dona.svelte';
+  import { caprichos } from './anima/caprichos.svelte';
   import { desktop } from './platform';
   import { ollama } from './ollama.svelte';
 
@@ -473,6 +474,13 @@
           <p class="hint">Só com intensidade obsessiva ou acima, no máximo 3 vezes por dia. Jogo online (ou multiplayer sem a chave da Steam para saber) nunca congela: vira dívida. Palavra de segurança: escreva "vermelho" ou segure Esc por 5 s, solta na hora e sem castigo. Em 15 minutos solta sozinho. No Windows só a janela trava (o jogo não pausa).</p>
         {/if}
       {/if}
+      <div class="row">
+        <span class="lbl">Caprichos</span>
+        <label class="switch">
+          <input type="checkbox" checked={anima.prefs.poderes.caprichos} onchange={(e) => pick(() => anima.set({ poderes: { ...anima.prefs.poderes, caprichos: e.currentTarget.checked } }))} />
+          <span>ela te pede coisas (estranhas, românticas, de produtividade, de criatividade) na nota Ânima/Caprichos, confere o que dá para ver e cobra o que não dá{caprichos.abertos.length ? ` · em aberto: ${caprichos.abertos.length}` : ''}</span>
+        </label>
+      </div>
       <div class="row">
         <span class="lbl">Passeios</span>
         <label class="switch">

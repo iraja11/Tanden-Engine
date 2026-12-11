@@ -1,7 +1,7 @@
 import {
   ANIMA_ID_BASE, HUMORES, avisoDoSegredo, botoesDaConversa, comandoSecreto, desfechoCena, escolherCena, frasesDaNota, gestoDoTexto, humorDe,
   lerEstado, limparSaida, novoEstado, perguntaDoDia, planoDeSaudade, promptDaAnima, qualquer, reagir, responderPergunta,
-  cerebro, contrato, dayTime, eventPath, falarDe, isEventPath, parseEventNote, safeName,
+  caprichos as K, cerebro, contrato, dayTime, eventPath, falarDe, isEventPath, parseEventNote, safeName,
   type AnimaCtx, type AnimaEvent, type AnimaState, type CenaPronta, type ComandoSecreto, type CtxCena, type EfeitoCena, type EventInput, type Fala, type Gesto,
   type Intensidade, type OpcaoFala, type Reacao,
 } from '@tanden/core';
@@ -26,6 +26,7 @@ import { sound } from '../sound.svelte';
 import { isTauri } from '../storage-tauri';
 import { theme } from '../theme.svelte';
 import { dona } from './dona.svelte';
+import { caprichos } from './caprichos.svelte';
 import { retrato } from './retrato';
 
 /*
@@ -70,6 +71,8 @@ export interface AnimaPrefs {
     contrato: boolean;
     /** a trava: jogo offline na hora errada congela até você pagar (só no computador) */
     trava: boolean;
+    /** os caprichos: ela te pede coisas (estranhas, românticas, de produtividade...), confere e cobra */
+    caprichos: boolean;
   };
   /** quando você acorda (para ela saber a hora de você largar o jogo e dormir) */
   rotina: { acordaAs: string; horasSono: number; diasTrabalho: number[] };
@@ -83,6 +86,8 @@ export interface Mensagem {
   texto: string;
   gesto: Gesto;
   at: number;
+  /** botões de resposta (os mesmos do balão; na conversa, só os da última fala dela valem) */
+  opcoes?: OpcaoFala[];
 }
 
 const PREFS_KEY = 'tanden.anima';
@@ -91,7 +96,7 @@ const MARKS_KEY = 'tanden.anima.marcas';
 const DEFAULTS: AnimaPrefs = {
   visual: 'experimental',
   acordada: false, intensidade: 2, nome: 'amor', notificar: true, lado: 'dir', altura: 0, escondida: false, passeia: true, cenas: true, cerebro: 'regras', prompt: null,
-  poderes: { agenda: true, mundo: true, agua: true, jogos: true, web: false, musica: true, minecraft: true, contrato: true, trava: false },
+  poderes: { agenda: true, mundo: true, agua: true, jogos: true, web: false, musica: true, minecraft: true, contrato: true, trava: false, caprichos: true },
   rotina: { acordaAs: '06:00', horasSono: 7.5, diasTrabalho: [1, 2, 3, 4, 5] },
   steamChave: '',
 };
@@ -142,7 +147,13 @@ const palavras = (t: string) => t.split(/\s+/).filter(Boolean).length;
 const IAS: Record<string, string> = { claude: 'claude', gemini: 'gemini', ollama: 'ollama' };
 
 /** Marcas de "já falei isso hoje", para sobreviver a reabrir o app. */
-interface Marcas { periodo: string; data: string; aniversario: string; pergunta: string; bateria: number }
+interface Marcas {
+  periodo: string; data: string; aniversario: string; pergunta: string; bateria: number;
+  /** a última vez que você mexeu no app de madrugada (1h–5h) */
+  madrugada: number;
+  /** contadores do dia, para os caprichos: palavras escritas, notas e quadros criados */
+  hoje: { dia: string; palavras: number; notas: number; quadros: number };
+}
 
 class Anima {
   atelie = $state(false);
@@ -209,6 +220,9 @@ class Anima {
   private aguaIgnorada = false;
   private ultimaMultaAgua = 0;
   private ultimaMultaIA = 0;
+  /** a última vez que outra IA apareceu (aba ou navegador) e que um jogo da Steam estava aberto */
+  private iaEm = 0;
+  private jogouEm = 0;
   private telaAtual = '';
   private avisos = { madrugada: '', risco: '' };
   private cutucadas: number[] = [];
@@ -254,7 +268,7 @@ class Anima {
   private mineAte = 0;
   private mineUltimaFala = 0;
   private mineOff: (() => void) | null = null;
-  private marcas: Marcas = { periodo: '', data: '', aniversario: '', pergunta: '', bateria: 0, ...(load<Partial<Marcas>>(MARKS_KEY) ?? {}) };
+  private marcas: Marcas = { periodo: '', data: '', aniversario: '', pergunta: '', bateria: 0, madrugada: 0, hoje: { dia: '', palavras: 0, notas: 0, quadros: 0 }, ...(load<Partial<Marcas>>(MARKS_KEY) ?? {}) };
 
   // ------------------------------------------------------------------ ciclo
 
@@ -287,6 +301,30 @@ class Anima {
       }, 2500),
     });
     this.offs.push(() => dona.desligar());
+    // os caprichos (a nota dela também não ganha comentário de "criou uma nota")
+    this.meus.add(K.CAPRICHOS_NOTA);
+    caprichos.ligar({
+      dizer: (grupos, vars, opcoes) => {
+        const r = falarDe($state.snapshot(this.estado) as AnimaState, grupos, this.ctx(), { ...this.varsBase(), ...vars });
+        this.estado = r.estado;
+        this.salvar();
+        if (!r.fala || this.cena) return false;
+        this.mostrar(opcoes ? { ...r.fala, opcoes } : r.fala, false, undefined, true);
+        return true;
+      },
+      intensidade: () => this.prefs.intensidade,
+      ligado: () => this.prefs.acordada && this.prefs.poderes.caprichos,
+      sinais: () => this.sinais(),
+      multar: (motivo = 'capricho') => {
+        const m = dona.multar(motivo, {}, false);
+        return m ? contrato.TRIBUTOS[m.tipo].texto(m.qtd) : null;
+      },
+      premio: () => setTimeout(() => {
+        const ids = ['carta', 'poema', 'petalas', 'coracoes'];
+        if (!this.cena) this.encenar(true, ids[Math.floor(Math.random() * ids.length)]);
+      }, 4000),
+    });
+    this.offs.push(() => caprichos.desligar());
     // a primeira cena vem depois de alguns minutos de uso
     this.proximaCena = Date.now() + (5 + Math.random() * 6) * 60_000;
     const bus = engine.bus;
@@ -295,7 +333,10 @@ class Anima {
       bus.on('note.created', (e) => {
         if (this.meus.has(e.path)) return;
         if (isEventPath(e.path)) this.eventoDaAgenda(e.path);
-        else this.evento({ tipo: 'criou', nota: noteName(e.path) });
+        else {
+          if (!e.path.startsWith('Ânima/') && !e.path.startsWith('.')) this.contarHoje('notas', 1);
+          this.evento({ tipo: 'criou', nota: noteName(e.path) });
+        }
       }),
       bus.on('note.changed', (e) => {
         if (e.origin !== 'local' || !e.path.startsWith('Mundos/') || this.meus.has(e.path) || Date.now() - this.ultimoMundo < 20 * 60_000) return;
@@ -307,7 +348,11 @@ class Anima {
         this.ultimaLeitura = Date.now();
         this.evento({ tipo: 'leitura' });
       }),
-      bus.on('board.created', (e) => { if (!this.meus.has(e.path)) this.evento({ tipo: 'quadro' }); }),
+      bus.on('board.created', (e) => {
+        if (this.meus.has(e.path)) return;
+        this.contarHoje('quadros', 1);
+        this.evento({ tipo: 'quadro' });
+      }),
       bus.on('sheet.changed', (e) => {
         if (e.origin !== 'local' || Date.now() - this.ultimaPlanilha < 30 * 60_000) return;
         this.ultimaPlanilha = Date.now();
@@ -351,6 +396,8 @@ class Anima {
         { id: 'anima.pensamento', label: 'Ânima: mostrar o último pensamento (depuração)', keys: 'cerebro debug raciocinio traco', run: () => this.mostrarPensamento() },
         { id: 'anima.contrato', label: 'Ânima: o contrato (o que eu devo)', keys: 'divida dividas castigo cobranca obediencia', when: () => this.prefs.poderes.contrato, run: () => this.abrirContrato() },
         { id: 'anima.tributo', label: 'Ânima: pagar o que eu devo (tributo)', keys: 'divida flexoes castigo pagar exercicio', when: () => this.prefs.poderes.contrato && !!dona.resumo, run: () => this.pagarContrato() },
+        { id: 'anima.caprichos', label: 'Ânima: os caprichos (o que ela me pediu)', keys: 'pedido pedidos tarefa desafio capricho', when: () => this.prefs.poderes.caprichos, run: () => caprichos.abrirNota() },
+        { id: 'anima.capricho', label: 'Ânima: me pede alguma coisa', keys: 'pedido tarefa desafio capricho missao', when: () => this.prefs.poderes.caprichos, run: () => this.falar('me pede alguma coisa', false) },
       ]),
       this.observar(),
     );
@@ -484,6 +531,8 @@ class Anima {
       this.evento({ tipo: 'aniversario', marco });
     } else if (fora > AUSENCIA_MS && this.cobrarNaChegada(fora)) {
       /* a chegada virou cobrança */
+    } else if (fora > AUSENCIA_MS && caprichos.chegou()) {
+      /* a chegada virou pergunta: e o meu capricho? */
     } else if (fora > AUSENCIA_MS) this.evento({ tipo: 'abriu', ausenteMs: fora });
     else if (novoPeriodo) this.evento({ tipo: 'dia', periodo: periodoDe(now) });
   }
@@ -518,6 +567,8 @@ class Anima {
     const now = Date.now();
     const hora = new Date(now).getHours();
     const dia = diaDe(now);
+    // de madrugada no app: o capricho "dormir antes da 1h" fica sabendo
+    if (hora >= 1 && hora < 5 && now - this.ultimoInput < 5 * 60_000 && now - this.marcas.madrugada > 5 * 60_000) this.marca({ madrugada: now });
     if (fora) {
       this.tickFora(now);
       return;
@@ -539,6 +590,8 @@ class Anima {
     if (!ativa || this.aberta) return;
     // o cérebro proativo: provas, compromissos, coisas dela na agenda, world building, deduções
     if (this.rodarRotina(now)) return;
+    // os caprichos: o que ela viu sozinha, a cobrança, uma lembrança ou um pedido novo
+    if (!this.balao && !this.cena && caprichos.tick(false)) return;
     if (hora >= 1 && hora < 5 && this.avisos.madrugada !== dia) {
       this.avisos.madrugada = dia;
       this.evento({ tipo: 'madrugada' });
@@ -586,6 +639,7 @@ class Anima {
     // computador largado: depois de umas horas sem mexer no app ela para de insistir
     if (now - this.ultimoInput > 4 * 3600_000) return;
     if (this.rodarRotina(now)) return;
+    if (caprichos.tick(true)) return;
     if (now >= this.proximaEspontanea) {
       this.agendarEspontanea();
       this.evento({ tipo: 'espontanea' });
@@ -656,6 +710,7 @@ class Anima {
   /** Outra IA custa caro (uma multa a cada 2 h, depois da reação dela). */
   private multaIA(nome: string): void {
     const now = Date.now();
+    this.iaEm = now;
     if (now - this.ultimaMultaIA < 2 * 3_600_000 || !this.prefs.poderes.contrato) return;
     this.ultimaMultaIA = now;
     setTimeout(() => dona.multar('outraIA', { ia: nome }), 4000);
@@ -674,6 +729,7 @@ class Anima {
     e.timer = setTimeout(() => {
       const novas = palavras(engine.content) - e.base;
       e.base = palavras(engine.content);
+      if (novas > 0) this.contarHoje('palavras', novas);
       if (novas >= ESCRITA_MIN && e.path === engine.active) this.evento({ tipo: 'escreveu', palavras: novas, nota: noteName(path) });
     }, ESCRITA_PAUSA);
   }
@@ -794,7 +850,8 @@ class Anima {
       return { nome: w.name, pasta, personagens: de('personagem'), lugares: de('lugar'), faccoes: de('faccao'), criaturas: de('criatura'), divindades: de('divindade') };
     });
     const ct = this.prefs.poderes.contrato ? ($state.snapshot(dona.dividas) as contrato.Divida[]) : undefined;
-    return { ...this.ctx(), titulos, comandos, agenda: ags, mundos, contrato: ct };
+    const cp = this.prefs.poderes.caprichos ? { lista: $state.snapshot(caprichos.lista) as K.Capricho[], sinais: caprichos.sinais() } : undefined;
+    return { ...this.ctx(), titulos, comandos, agenda: ags, mundos, contrato: ct, caprichos: cp };
   }
 
   /** As variáveis de sempre das falas (nome, hora, a outra IA). */
@@ -804,6 +861,32 @@ class Anima {
       nome: this.prefs.nome.trim() || 'você', nomereal: this.estado.memoria.fatos.nome ?? (this.prefs.nome.trim() || 'você'),
       hora: `${pad(d.getHours())}:${pad(d.getMinutes())}`, ia: this.estado.memoria.ultimaIA ?? 'claude',
     };
+  }
+
+  /** Os contadores do dia que os caprichos conferem. */
+  private contarHoje(k: 'palavras' | 'notas' | 'quadros', n: number): void {
+    const dia = diaDe(Date.now());
+    const h = this.marcas.hoje?.dia === dia ? this.marcas.hoje : { dia, palavras: 0, notas: 0, quadros: 0 };
+    this.marca({ hoje: { ...h, [k]: h[k] + n } });
+  }
+
+  /** O que o app mede, para os caprichos (o que este aparelho não mede fica de fora: quem mede decide). */
+  private sinais(): K.Sinais {
+    const now = Date.now();
+    const dia = diaDe(now);
+    const h = this.marcas.hoje?.dia === dia ? this.marcas.hoje : { dia, palavras: 0, notas: 0, quadros: 0 };
+    const care = saude.todayCare;
+    const s: K.Sinais = {
+      agua: care.cups, pausas: care.breaks, palavras: h.palavras, notas: h.notas, quadros: h.quadros,
+      treino: exercicios.activeDays.filter((d) => d.day === exercicios.day).length,
+      outraIA: this.iaEm, madrugada: this.marcas.madrugada,
+    };
+    if (desktop && isTauri()) {
+      const web = this.estado.memoria.cerebro.web;
+      if (this.prefs.poderes.web) s.estudo = web.dia === dia ? Math.round((web.minutos.estudo ?? 0) + (web.minutos.leitura ?? 0)) : 0;
+      if (this.prefs.poderes.jogos) s.jogos = this.jogo ? now : this.jogouEm;
+    }
+    return s;
   }
 
   // ------------------------------------------------------------------ o contrato
@@ -982,6 +1065,7 @@ class Anima {
     // o cérebro sempre roda: entende, decide, aprende, mexe nos sentimentos
     const r = cerebro.pensar($state.snapshot(this.estado) as AnimaState, t, this.ctxCerebro());
     this.pensamento = r.traco;
+    caprichos.ouviu(r.intencao);
     // o modelo local só troca o texto da conversa; ordens, decisões e crise são dela
     if (this.cerebroLocal && !r.acao && !r.decisao && r.intencao !== 'crise' && !r.intencao.startsWith('cmd.')) void this.pensar(r, historia, conversa);
     else this.digitar(r, conversa, r.acao, r.acoes);
@@ -1012,7 +1096,7 @@ class Anima {
     let res: cerebro.ResultadoAcao;
     // enquanto mexe no app, ela varre a tela
     const antes = this.gesto;
-    if (acao.tipo !== 'calar' && acao.tipo !== 'dormir' && acao.tipo !== 'esconder') this.gesto = 'escaneando';
+    if (acao.tipo !== 'calar' && acao.tipo !== 'dormir' && acao.tipo !== 'esconder' && acao.tipo !== 'capricho') this.gesto = 'escaneando';
     try {
       res = await this.executar(acao);
     } catch (e) {
@@ -1152,6 +1236,9 @@ class Anima {
         return { ok: dona.abrir({ so: a.so }) || !!dona.sessao };
       case 'cobrar':
         return { ok: dona.cobrar(a.divida, a.qtd, a.motivo) > 0 };
+      case 'capricho':
+        caprichos.aplicar(a.op, a.em, a.texto, a.novo);
+        return { ok: true };
       case 'treinar':
         return { ok: commands.run('exercicios.sugestao') };
       case 'aleatoria': {
@@ -1257,6 +1344,7 @@ class Anima {
       this.falarFora(cerebro.reagirJogo(snap(), 'parou', atual.j, atual.inicio, ctx));
     }
     if (!j) return;
+    this.jogouEm = now;
     if (!this.jogo) {
       const r = cerebro.reagirJogo(snap(), 'comecou', j, now, ctx);
       this.jogo = { j, inicio: now, broncas: r.problema ? 1 : 0, ultimaBronca: r.problema ? now : 0 };
@@ -1604,11 +1692,14 @@ class Anima {
     const espera = Math.min(2600, 500 + (r.fala?.texto.length ?? 0) * 14) * (0.7 + Math.random() * 0.6);
     setTimeout(() => {
       this.digitando = false;
+      // o capricho é só anotação: entra junto com a fala (os botões "sim, dona"/"fiz" já precisam dele)
+      const todas0 = [...(acao ? [acao] : []), ...outras];
+      for (const a of todas0) if (a.tipo === 'capricho') void this.executarAcao(a, false);
       if (r.fala) this.mostrar(r.fala, conversa);
       // primeiro ela fala, depois faz (dá para ver o que ela decidiu antes de acontecer)
       // "me lembra de X e marca Y": as ações vão uma depois da outra; ela comenta
       // só a última (um erro no meio ela comenta sempre)
-      const todas = [...(acao ? [acao] : []), ...outras];
+      const todas = todas0.filter((a) => a.tipo !== 'capricho');
       if (todas.length) setTimeout(() => void (async () => {
         for (const [i, a] of todas.entries()) await this.executarAcao(a, i === todas.length - 1);
       })(), 450);
@@ -1634,7 +1725,10 @@ class Anima {
   private mostrar(f: Fala, conversa: boolean, dura?: number, avisar: boolean | 'essencial' = false): void {
     if ((avisar && !conversa) || (conversa && Date.now() < this.viaAviso)) this.avisarFora(f);
     if (this.mine && Date.now() < this.mineAte) this.dizerNoMine(f);
-    this.empurrar({ de: 'ela', texto: f.texto, gesto: f.gesto });
+    // os botões de uma pergunta dela (capricho, cobrança) também aparecem na conversa; as respostas
+    // rápidas genéricas (rótulo = resposta) e as escolhas de cena ficam só no balão
+    const respostas = f.opcoes?.filter((o) => o.resposta && o.resposta !== o.rotulo && !o.cena);
+    this.empurrar({ de: 'ela', texto: f.texto, gesto: f.gesto, ...(respostas?.length ? { opcoes: respostas } : {}) });
     this.gesto = f.gesto;
     if ((f.gesto === 'glitch' || f.gesto === 'raiva') && this.prefs.intensidade === 3) this.susto++;
     if (!this.aberta || !conversa) {
@@ -1746,6 +1840,13 @@ class Anima {
         for (const s of plano) {
           notif.sendNotification({ id: s.id, title: s.titulo, body: s.corpo, channelId: CHANNEL, autoCancel: true, schedule: notif.Schedule.at(new Date(s.at), false, true) });
         }
+        // e o capricho que ela não sabe se você fez: a cobrança chega com o app fechado
+        for (const [i, x] of caprichos.plano(Date.now()).entries()) {
+          const vars = { ...this.varsBase(), capricho: x.c.texto, prazo: K.prazoTexto(x.c.ate, x.at) };
+          const grupos = x.nivel >= 2 && x.c.estado === 'aberto' ? ['capricho.duvida', `capricho.cobra.${x.nivel}`] : [`capricho.cobra.${x.nivel}`, 'capricho.cobra.1'];
+          const f = falarDe($state.snapshot(this.estado) as AnimaState, grupos, { ...this.ctx(), now: x.at }, vars).fala;
+          if (f) notif.sendNotification({ id: ANIMA_ID_BASE + 20 + i, title: 'Ânima', body: f.texto, channelId: CHANNEL, autoCancel: true, largeBody: f.texto, schedule: notif.Schedule.at(new Date(x.at), false, true) });
+        }
       } catch {
         /* sem agendador: ela só não manda saudade */
       }
@@ -1759,7 +1860,7 @@ class Anima {
     for (const t of this.timersSaudade.splice(0)) clearTimeout(t);
     if (!android) return;
     try {
-      await notif.cancel(Array.from({ length: 6 }, (_, i) => ANIMA_ID_BASE + i));
+      await notif.cancel([...Array.from({ length: 6 }, (_, i) => ANIMA_ID_BASE + i), ...Array.from({ length: 3 }, (_, i) => ANIMA_ID_BASE + 20 + i)]);
     } catch {
       /* nada agendado */
     }

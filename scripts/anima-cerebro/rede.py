@@ -212,7 +212,7 @@ def epocas(rede, tr, va, re, args, dev, n_ep, lr, so=None, rotulo="treino"):
             perda = F.cross_entropy(z.float(), y, label_smoothing=0.05)
             if prof is not None:
                 # o significado: a frase rotulada e uma frase natural sem rótulo
-                alvo = prof["treino"][torch.from_numpy(idx).to(dev)]
+                alvo = prof["treino"][torch.from_numpy(idx).to(dev)].float()
                 perda = perda + args.peso_prof * (1 - F.cosine_similarity(rede.proj(pool.float()), alvo, dim=1)).mean()
                 ex = prof["extra"]
                 if ex is not None:
@@ -221,7 +221,7 @@ def epocas(rede, tr, va, re, args, dev, n_ep, lr, so=None, rotulo="treino"):
                     with torch.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=dev.type == "cuda"):
                         ze, pe_ = rede(fe, oe, ae, pe, nte, com_pool=True)
                     ie_t = torch.from_numpy(ie).to(dev)
-                    perda = perda + args.peso_prof * (1 - F.cosine_similarity(rede.proj(pe_.float()), ex[ie_t], dim=1)).mean()
+                    perda = perda + args.peso_prof * (1 - F.cosine_similarity(rede.proj(pe_.float()), ex[ie_t].float(), dim=1)).mean()
                     if prof["py"] is not None:
                         yp = prof["py"][ie_t]
                         m = yp >= 0
@@ -257,19 +257,24 @@ def professor(args, dev, extra):
         print(f"professor: {len(textos)} frases de {arq} em {time.time() - t0:.0f} s", flush=True)
         np.save(cache, v)
         return v
-    t = torch.from_numpy(vetores("treino").astype(np.float32)).to(dev)
-    e = torch.from_numpy(vetores("extra").astype(np.float32)).to(dev) if extra is not None else None
+    # os vetores ficam em meia precisão na GPU (8 GB não comportam treino + extra + paráfrases em float32);
+    # cada uso converte só o lote
+    t = torch.from_numpy(vetores("treino").astype(np.float16)).to(dev)
+    e = torch.from_numpy(vetores("extra").astype(np.float16)).to(dev) if extra is not None else None
     # o centro de cada intenção no espaço do professor (só a gramática, que é limpa)
     tr_y = torch.from_numpy(args.tr_y).to(dev)
     C = int(tr_y.max().item()) + 1
-    P = F.normalize(torch.zeros(C, t.shape[1], device=dev).index_add_(0, tr_y, t), dim=1)
+    P = torch.zeros(C, t.shape[1], device=dev)
+    for i in range(0, t.shape[0], 65536):
+        P.index_add_(0, tr_y[i : i + 65536], t[i : i + 65536].float())
+    P = F.normalize(P, dim=1)
     # paráfrases do modelo de linguagem (parafrasear.mjs): fica só a que cai perto do centro da PRÓPRIA
     # intenção (a primeira, ou quase empatada com a primeira e acima do limiar); o resto é rótulo errado
     pv, pk = None, None
     if args.para is not None:
-        pv = torch.from_numpy(vetores("para").astype(np.float32)).to(dev)
+        pv = torch.from_numpy(vetores("para").astype(np.float16)).to(dev)
         py_ = torch.from_numpy(args.para.y).to(dev)
-        sims = pv @ P.T
+        sims = pv.float() @ P.T
         propria = sims.gather(1, py_[:, None]).squeeze(1)
         melhor = sims.max(1).values
         ok = (propria >= melhor - args.margem_para) & (propria >= args.limiar_para)
@@ -291,7 +296,7 @@ def professor(args, dev, extra):
         # demais de um centro (e longe do segundo) vira exemplo daquela intenção
         py = torch.full((e.shape[0],), -1, dtype=torch.long, device=dev)
         for i in range(0, e.shape[0], 8192):
-            sims = e[i : i + 8192] @ P.T
+            sims = e[i : i + 8192].float() @ P.T
             v, k = sims.topk(2, dim=1)
             ok = (v[:, 0] >= args.pseudo) & (v[:, 0] - v[:, 1] >= args.margem)
             py[i : i + 8192] = torch.where(ok, k[:, 0], torch.full_like(k[:, 0], -1))

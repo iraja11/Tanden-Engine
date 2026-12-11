@@ -4,6 +4,7 @@
   import { theme } from '../theme.svelte';
   import { anima } from './anima.svelte';
   import { dona } from './dona.svelte';
+  import { caprichos } from './caprichos.svelte';
   import Cena from './Cena.svelte';
   import Rosto from './Rosto.svelte';
   import RostoExperimental from './experimental/RostoExperimental.svelte';
@@ -382,6 +383,9 @@
         <span class="mini"><Face gesto={g} cor={ring} size={30} {blink} look={eye} anima={false} pensando={anima.digitando} {lendo} /></span>
         <b>Ânima</b><small style:color={anima.cor}>{HUMORES[anima.humor].label}</small>
         <svg class="ecg" viewBox="0 0 60 14" style:--bpm={BPM[anima.humor] ?? '1.4s'} aria-hidden="true"><path d="M0 7 H16 L19 2.5 L22.5 12 L26 3.5 L28.5 7 H44 L46 5.5 L48 7 H60" /></svg>
+        {#if anima.prefs.poderes.caprichos && caprichos.abertos.length}
+          <button class="capricho" title={`o que ela te pediu: ${caprichos.abertos.map((c) => c.texto).join('; ')}`} onclick={() => anima.falar('o que você me pediu?')}>✦ {caprichos.abertos.length}</button>
+        {/if}
         {#if anima.prefs.poderes.contrato && dona.resumo}
           <button class="divida" title={`você deve: ${dona.resumo}${dona.obediencia !== null ? ` · obediência ${dona.obediencia}%` : ''}`} onclick={() => anima.pagarContrato()}>📜 {dona.resumo}</button>
         {/if}
@@ -394,8 +398,15 @@
         </div>
       {/if}
       <div class="log" bind:this={log} aria-live="polite">
-        {#each anima.chat as m (m.id)}
+        {#each anima.chat as m, i (m.id)}
           <p class="msg {m.de}" class:glitch={m.gesto === 'glitch'} class:traco={m.texto.startsWith('⟨pensamento⟩')}>{m.texto}</p>
+          {#if m.opcoes?.length && i === anima.chat.length - 1 && !anima.digitando}
+            <div class="opts na-conversa">
+              {#each m.opcoes as o (o.rotulo)}
+                <button class="opt" onclick={() => anima.escolher(o)}>{o.rotulo}</button>
+              {/each}
+            </div>
+          {/if}
         {/each}
         {#if anima.digitando}<p class="msg ela dots proc" aria-label="digitando"><span class="proc-txt" aria-hidden="true">{procLinha}</span><i></i><i></i><i></i></p>{/if}
       </div>
@@ -527,6 +538,7 @@
   .say { display: block; width: 100%; padding: 10px 28px 10px 12px; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
   .close { position: absolute; top: 3px; right: 4px; border: 0; background: none; color: var(--muted); font-size: 16px; line-height: 1; padding: 3px 5px; }
   .opts { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 10px 10px; }
+  .opts.na-conversa { justify-self: start; padding: 0 0 2px; animation: chega .22s var(--ease) both; }
   .opt { border: 1px solid color-mix(in srgb, var(--ring) 45%, var(--line)); background: color-mix(in srgb, var(--ring) 9%, var(--surface-2)); color: var(--ink);
     border-radius: 999px; padding: 4px 11px; font: 12.5px var(--f-body); min-height: 30px; }
   .opt:hover { border-color: var(--ring); }
@@ -544,6 +556,8 @@
   .x { flex: none; margin-left: auto; border: 0; background: none; color: var(--muted); font-size: 20px; line-height: 1; }
   .divida { flex: 0 1 auto; min-width: 0; margin-left: auto; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--ring, var(--line)); border-radius: 999px; background: none; color: inherit; font: 11px var(--f-mono); padding: 2px 8px; cursor: pointer; }
   .divida + .x { margin-left: 4px; }
+  .capricho { flex: none; margin-left: auto; border: 1px solid var(--ring, var(--line)); border-radius: 999px; background: none; color: inherit; font: 11px var(--f-mono); padding: 2px 8px; cursor: pointer; }
+  .capricho + .divida, .capricho + .x { margin-left: 4px; }
   .log { overflow-y: auto; padding: 10px 12px; display: grid; gap: 6px; align-content: start; overscroll-behavior: contain; }
   .msg { margin: 0; max-width: 85%; padding: 8px 11px; border-radius: 14px; font-size: 13.5px; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; animation: chega .22s var(--ease) both; }
   .msg.ela { justify-self: start; border-bottom-left-radius: 4px;
