@@ -3,7 +3,7 @@
 [Captura da atuação em execução](../output/anima-experimental/presenca-v2.mp4)
 (21 segundos, sem áudio).
 
-Em **Personalizar → Ânima · visual experimental → Abrir ateliê**, experimente
+É o visual padrão da Ânima. Em **Personalizar → Ânima · visual experimental → Abrir ateliê**, experimente
 as seis apresentações. **Usar este visual** ativa o novo retrato; se ela estiver
 dormindo, o botão **Acordar com este visual** também a acorda. **Clássico** volta
 ao SVG original. A escolha fica salva somente neste aparelho.

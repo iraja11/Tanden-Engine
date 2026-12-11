@@ -1,6 +1,6 @@
 import {
   ANIMA_ID_BASE, HUMORES, avisoDoSegredo, botoesDaConversa, comandoSecreto, desfechoCena, escolherCena, frasesDaNota, gestoDoTexto, humorDe,
-  lerEstado, limparSaida, novoEstado, perguntaDoDia, planoDeSaudade, promptDaAnima, reagir, responderPergunta,
+  lerEstado, limparSaida, novoEstado, perguntaDoDia, planoDeSaudade, promptDaAnima, qualquer, reagir, responderPergunta,
   cerebro, dayTime, eventPath, isEventPath, parseEventNote, safeName,
   type AnimaCtx, type AnimaEvent, type AnimaState, type CenaPronta, type ComandoSecreto, type CtxCena, type EfeitoCena, type EventInput, type Fala, type Gesto,
   type Intensidade, type OpcaoFala, type Reacao,
@@ -82,7 +82,7 @@ const PREFS_KEY = 'tanden.anima';
 const STATE_KEY = 'tanden.anima.estado';
 const MARKS_KEY = 'tanden.anima.marcas';
 const DEFAULTS: AnimaPrefs = {
-  visual: 'classico',
+  visual: 'experimental',
   acordada: false, intensidade: 2, nome: 'amor', notificar: true, lado: 'dir', altura: 0, escondida: false, passeia: true, cenas: true, cerebro: 'regras', prompt: null,
   poderes: { agenda: true, mundo: true, agua: true, jogos: true, web: false, musica: true, minecraft: true },
   rotina: { acordaAs: '06:00', horasSono: 7.5, diasTrabalho: [1, 2, 3, 4, 5] },
@@ -364,8 +364,12 @@ class Anima {
     // os avisos de água na voz dela
     saude.voz = (_kind, info) => {
       if (!this.prefs.acordada || !this.prefs.poderes.agua) return null;
-      const r = reagir($state.snapshot(this.estado) as AnimaState, { tipo: 'agua', ...info }, this.ctx());
-      return r.fala ? { title: 'Ânima 💧', body: r.fala.texto } : null;
+      const ctx = this.ctx();
+      const r = reagir($state.snapshot(this.estado) as AnimaState, { tipo: 'agua', ...info }, ctx);
+      // guarda o estado: a fala entra nas recentes e não volta no próximo aviso
+      this.estado = r.estado;
+      this.salvar();
+      return r.fala ? { title: qualquer('agua.titulo', ctx) ?? 'Ânima 💧', body: r.fala.texto } : null;
     };
     this.offs.push(() => { saude.voz = null; });
     if (this.prefs.poderes.mundo) cadernos.start();
