@@ -43,6 +43,8 @@ import { retrato } from './retrato';
 
 export interface AnimaPrefs {
   acordada: boolean;
+  /** apresentação local; não altera personalidade nem intensidade */
+  visual: 'classico' | 'experimental';
   intensidade: Intensidade;
   /** como ela chama a pessoa */
   nome: string;
@@ -80,6 +82,7 @@ const PREFS_KEY = 'tanden.anima';
 const STATE_KEY = 'tanden.anima.estado';
 const MARKS_KEY = 'tanden.anima.marcas';
 const DEFAULTS: AnimaPrefs = {
+  visual: 'classico',
   acordada: false, intensidade: 2, nome: 'amor', notificar: true, lado: 'dir', altura: 0, escondida: false, passeia: true, cenas: true, cerebro: 'regras', prompt: null,
   poderes: { agenda: true, mundo: true, agua: true, jogos: true, web: false, musica: true, minecraft: true },
   rotina: { acordaAs: '06:00', horasSono: 7.5, diasTrabalho: [1, 2, 3, 4, 5] },
@@ -135,6 +138,7 @@ const IAS: Record<string, string> = { claude: 'claude', gemini: 'gemini', ollama
 interface Marcas { periodo: string; data: string; aniversario: string; pergunta: string; bateria: number }
 
 class Anima {
+  atelie = $state(false);
   prefs = $state<AnimaPrefs>((() => {
     const p = { ...DEFAULTS, ...(load<Partial<AnimaPrefs>>(PREFS_KEY) ?? {}) };
     return { ...p, poderes: { ...DEFAULTS.poderes, ...(p.poderes ?? {}) }, rotina: { ...DEFAULTS.rotina, ...(p.rotina ?? {}) } };
@@ -1645,7 +1649,7 @@ class Anima {
     if (isTauri() && desktop) {
       void (async () => {
         try {
-          const r = await retrato(gesto, gesto === 'raiva' ? '#ff3b4e' : gesto === 'vazia' ? '#b0001e' : this.cor);
+          const r = await retrato(gesto, gesto === 'raiva' ? '#ff3b4e' : gesto === 'vazia' ? '#b0001e' : this.cor, this.prefs.visual);
           const novo = !!r && !this.retratosEnviados.has(r.chave);
           await invoke('anima_notificar', { vaga, titulo, corpo, chave: r?.chave ?? null, imagem: novo ? r!.png : null, responder: vaga !== 'timer' });
           if (r) this.retratosEnviados.add(r.chave);

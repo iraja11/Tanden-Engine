@@ -3,6 +3,8 @@
   import { theme } from '../theme.svelte';
   import { anima } from './anima.svelte';
   import Rosto from './Rosto.svelte';
+  import RostoExperimental from './experimental/RostoExperimental.svelte';
+  const Face = $derived(anima.prefs.visual === 'experimental' ? RostoExperimental : Rosto);
 
   // O palco das cenas da Ânima: efeitos por cima do app (pétalas, estrelas,
   // corações, olhos, estática, o rosto dela de perto) e os painéis (carta,
@@ -112,7 +114,7 @@
 
   {#if espelho}
     <div class="espelho" aria-hidden="true" in:pop={{ from: 0.6, duration: 160 }} out:vanish>
-      <Rosto gesto="vazia" cor="#b0001e" size={Math.min(innerWidth, innerHeight) * 0.62} anima={false} look={mira(50, 50)} />
+      <Face gesto="vazia" cor="#b0001e" size={Math.min(innerWidth, innerHeight) * 0.62} anima={false} look={mira(50, 50)} />
     </div>
   {/if}
 

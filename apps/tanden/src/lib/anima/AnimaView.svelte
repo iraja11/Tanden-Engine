@@ -5,6 +5,7 @@
   import { anima } from './anima.svelte';
   import Cena from './Cena.svelte';
   import Rosto from './Rosto.svelte';
+  import RostoExperimental from './experimental/RostoExperimental.svelte';
 
   // O corpo da Ânima: um busto gótico num camafeu (Rosto.svelte), com olhos que
   // seguem o ponteiro (no celular, olham em volta sozinhos), piscam e mudam de
@@ -48,6 +49,9 @@
   const stare = $derived(g === 'olhar' || g === 'glitch' || g === 'vazia');
   const ef = $derived(anima.efeito);
   const still = $derived(theme.motion === 'parado');
+  const experimental = $derived(anima.prefs.visual === 'experimental');
+  const Face = $derived(experimental ? RostoExperimental : Rosto);
+  const faceHalf = $derived(experimental ? 56 : 26);
   const side = $derived(anima.prefs.lado);
   const hidden = $derived(anima.prefs.escondida && !drag);
   const bottom = $derived(seguirY !== null ? `${seguirY}px` : anima.prefs.altura > 0 ? `${anima.prefs.altura}px` : null);
@@ -325,7 +329,7 @@
     drag = null;
     const w = innerWidth, h = innerHeight;
     const lado = d.x < w / 2 ? 'esq' : 'dir';
-    const altura = Math.round(Math.max(12, Math.min(h - 80, h - d.y - 26)));
+    const altura = Math.round(Math.max(12, Math.min(h - faceHalf * 2 - 16, h - d.y - faceHalf)));
     // velocidade nos últimos ~90 ms
     const now = performance.now();
     const recent = p.trail.filter((pt) => now - pt.t < 90);
@@ -368,17 +372,23 @@
 {/if}
 <Cena />
 
-<div class="anima" class:esq={side === 'esq'} class:free={!!drag} class:alto={anima.tela === 'ia' && !bottom} style:--alt={bottom} style:--ring={ring}
-  style:left={drag ? `${drag.x - 26}px` : null} style:top={drag ? `${drag.y - 26}px` : null}
+<div class="anima" class:experimental class:esq={side === 'esq'} class:free={!!drag} class:alto={anima.tela === 'ia' && !bottom} style:--alt={bottom} style:--ring={ring}
+  style:left={drag ? `${drag.x - faceHalf}px` : null} style:top={drag ? `${drag.y - faceHalf}px` : null}
   style:translate={drag ? null : `${jitter.x}px ${jitter.y}px`}>
   {#if anima.aberta && !drag}
     <div class="chat" role="dialog" aria-label="Conversa com a Ânima" in:pop={{ from: 0.9 }} out:vanish>
       <header>
-        <span class="mini"><Rosto gesto={g} cor={ring} size={30} {blink} look={eye} anima={false} pensando={anima.digitando} {lendo} /></span>
+        <span class="mini"><Face gesto={g} cor={ring} size={30} {blink} look={eye} anima={false} pensando={anima.digitando} {lendo} /></span>
         <b>Ânima</b><small style:color={anima.cor}>{HUMORES[anima.humor].label}</small>
         <svg class="ecg" viewBox="0 0 60 14" style:--bpm={BPM[anima.humor] ?? '1.4s'} aria-hidden="true"><path d="M0 7 H16 L19 2.5 L22.5 12 L26 3.5 L28.5 7 H44 L46 5.5 L48 7 H60" /></svg>
         <button class="x" aria-label="Fechar conversa" onclick={() => anima.fechar()}>×</button>
       </header>
+      {#if experimental}
+        <div class="presence">
+          <div class="presence-portrait"><RostoExperimental gesto={g} look={eye} {blink} cor={ring} chorando={anima.chorando} size={220} anima={!still} pensando={anima.digitando} {falando} foco={hover} {lendo} texto={text} intensidade={anima.prefs.intensidade} /></div>
+          <div class="presence-copy"><span class="t-eyebrow">Ânima / experimental</span><strong>Aqui.<br />Com você.</strong><button class="t-btn t-btn--quiet t-btn--sm" onclick={() => anima.atelie = true}>Abrir ateliê ↗</button></div>
+        </div>
+      {/if}
       <div class="log" bind:this={log} aria-live="polite">
         {#each anima.chat as m (m.id)}
           <p class="msg {m.de}" class:glitch={m.gesto === 'glitch'} class:traco={m.texto.startsWith('⟨pensamento⟩')}>{m.texto}</p>
@@ -422,8 +432,9 @@
     class:danca={ef === 'danca' && !still} class:atras={ef === 'atras'} class:aberra class:boot onpointerenter={() => (hover = true)} onpointerleave={() => (hover = false)}
     aria-label="Ânima. Toque para cutucar; toque longo ou duplo clique para conversar." aria-expanded={anima.aberta}
     onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={cancel} ondblclick={() => anima.abrir()}
+    onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); anima.abrir(); } }}
     oncontextmenu={(e) => e.preventDefault()}>
-    <Rosto gesto={g} look={eye} {blink} cor={ring} chorando={anima.chorando} size={64} anima={!still} pensando={anima.digitando} {falando} foco={hover} {lendo} />
+    <Face gesto={g} look={eye} {blink} cor={ring} chorando={anima.chorando} size={experimental ? 112 : 64} anima={!still} pensando={anima.digitando} {falando} foco={hover} {lendo} texto={text} intensidade={anima.prefs.intensidade} />
     {#if boot}<span class="boot-tag" aria-hidden="true">ÂNIMA ▸ online</span>{/if}
     {#if hover && !drag && !anima.aberta}
       <span class="hud" aria-hidden="true">
@@ -436,6 +447,17 @@
 </div>
 
 <style>
+  .experimental .face { width: 112px; height: 112px; border-radius: 28px 28px 12px 28px; border: 1px solid color-mix(in srgb, var(--ring) 40%, var(--line)); }
+  .experimental .face::after { border-radius: inherit; opacity: .06; }
+  .experimental .chat { width: min(410px, calc(100vw - 28px)); max-height: min(64dvh, 650px); grid-template-rows: auto auto minmax(70px, 1fr) auto auto; }
+  .experimental .mini { overflow: hidden; border-radius: 50%; }
+  .presence { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; min-height: 150px; max-height: 190px; overflow: hidden; border-bottom: 1px solid var(--line); background: var(--surface-2); }
+  .presence-portrait { mask-image: linear-gradient(90deg, #000 80%, transparent); }
+  .presence-copy { padding: var(--sp-3); display: grid; justify-items: start; gap: var(--sp-2); }
+  .presence-copy .t-eyebrow { font-size: 8px; }
+  .presence-copy strong { font: 400 28px/1.08 var(--f-display); letter-spacing: -.04em; }
+  .presence-copy button { padding-left: 0; font-size: var(--fs-xs); }
+  @media (max-height: 700px) { .experimental .chat { max-height: 58dvh; } .presence { display: none; } .experimental .chat { grid-template-rows: auto minmax(70px, 1fr) auto auto; } }
   .anima { position: fixed; z-index: 60; right: 14px; bottom: var(--alt, calc(52px + env(safe-area-inset-bottom))); display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
     pointer-events: none; transition: translate .14s steps(2), bottom .9s var(--ease); }
   /* no painel de IA ela espia por cima do ombro, longe do campo de enviar */

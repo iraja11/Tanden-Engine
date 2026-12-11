@@ -66,6 +66,7 @@
   import { ask } from './lib/ask.svelte';
   import AskDialog from './lib/AskDialog.svelte';
   import Anima from './lib/anima/AnimaView.svelte';
+  import AtelieAnima from './lib/anima/experimental/Atelie.svelte';
   import { anima } from './lib/anima/anima.svelte';
 
   let host = $state<HTMLElement>();
@@ -163,7 +164,7 @@
   $effect(() => { if (files.goto) view = files.goto.view; });
   // clicar num aviso de lembrete abre a tela de lembretes
   $effect(() => { if (reminders.openRequests) view = 'lembretes'; });
-  // a Ânima só acorda com o comando secreto das configurações; depois, vê cada tela
+  // ao acordar pelo segredo ou pelo ateliê experimental, ela passa a ver cada tela
   $effect(() => { if (engine.ready && anima.acordada) untrack(() => anima.start()); });
   $effect(() => {
     const v = view;
@@ -573,6 +574,7 @@
 {/if}
 
 {#if anima.acordada && engine.ready && !splash && !slides.presenting}<Anima />{/if}
+{#if anima.atelie}<AtelieAnima onclose={() => anima.atelie = false} />{/if}
 
 <RulesDrawer />
 

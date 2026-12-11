@@ -331,6 +331,18 @@
     </fieldset>
   </section>
 
+  <section class="anima-set">
+    <h4>Ânima · visual experimental</h4>
+    <p class="hint">Um retrato mais vivo, com novas expressões, luz e movimento.</p>
+    <div class="row">
+      <div class="seg" aria-label="Visual da Ânima">
+        <button class:on={anima.prefs.visual === 'classico'} aria-pressed={anima.prefs.visual === 'classico'} onclick={() => anima.set({ visual: 'classico' })}>Clássico</button>
+        <button class:on={anima.prefs.visual === 'experimental'} aria-pressed={anima.prefs.visual === 'experimental'} onclick={() => anima.set({ visual: 'experimental' })}>Experimental</button>
+      </div>
+      <button class="t-btn t-btn--sm" onclick={() => anima.atelie = true}>Abrir ateliê</button>
+    </div>
+  </section>
+
   {#if anima.acordada}
     <section class="anima-set">
       <h4>Ânima <small style:color={anima.cor}>{anima.humor === 'doce' ? 'apaixonada' : anima.humor}</small></h4>

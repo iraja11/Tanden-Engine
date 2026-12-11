@@ -1,6 +1,8 @@
 import type { Gesto } from '@tanden/core';
 import { mount, tick, unmount } from 'svelte';
 import Rosto from './Rosto.svelte';
+import atlas from './experimental/expressoes.png';
+import { expressionFrame } from './experimental/portrait-renderer';
 
 /*
  * O retrato dela para as notificações: o mesmo rosto do widget, com a
@@ -35,11 +37,34 @@ function carregar(url: string): Promise<HTMLImageElement> {
 }
 
 /** O rosto com essa expressão, em PNG (base64 sem o prefixo). Null se não der para desenhar. */
-export async function retrato(gesto: Gesto, cor: string): Promise<{ chave: string; png: string } | null> {
-  const chave = `${gesto}-${cor.replace(/[^0-9a-f]/gi, '')}`;
+export async function retrato(gesto: Gesto, cor: string, visual: 'classico' | 'experimental' = 'classico'): Promise<{ chave: string; png: string } | null> {
+  const chave = `${visual}-${gesto}-${cor.replace(/[^0-9a-f]/gi, '')}`;
   const pronto = cache.get(chave);
   if (pronto) return { chave, png: pronto };
   if (typeof document === 'undefined') return null;
+  if (visual === 'experimental') {
+    try {
+      const img = await carregar(atlas);
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = LADO;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return null;
+      const frame = expressionFrame(gesto), w = img.naturalWidth / 3, h = img.naturalHeight / 2;
+      ctx.beginPath();
+      ctx.arc(LADO / 2, LADO / 2, LADO / 2 - 3, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.drawImage(img, frame % 3 * w, Math.floor(frame / 3) * h, w, h, 0, 0, LADO, LADO);
+      ctx.strokeStyle = cor;
+      ctx.lineWidth = 6;
+      ctx.stroke();
+      const png = canvas.toDataURL('image/png').split(',')[1];
+      if (!png) return null;
+      cache.set(chave, png);
+      return { chave, png };
+    } catch {
+      return retrato(gesto, cor, 'classico');
+    }
+  }
   const caixa = document.createElement('div');
   caixa.style.cssText = 'position:fixed;left:-10000px;top:0;width:200px;height:200px;pointer-events:none;';
   document.body.appendChild(caixa);
