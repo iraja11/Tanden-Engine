@@ -253,7 +253,9 @@ describe('caprichos: na conversa', () => {
     const qual = cerebro.pensar(novoEstado(T0), 'fiz o que você pediu', ctx({ caprichos: { lista: [a, b], sinais } }));
     expect(qual.fala?.id).toMatch(/^capricho\.qual#/);
     expect(qual.fala?.opcoes).toHaveLength(2);
-    const fiz = cerebro.pensar(novoEstado(T0), qual.fala!.opcoes![0]!.resposta, ctx({ caprichos: { lista: [a, b], sinais } }));
+    const resposta = qual.fala?.opcoes?.[0]?.resposta;
+    if (!resposta) throw new Error('A cobrança precisa oferecer uma resposta.');
+    const fiz = cerebro.pensar(novoEstado(T0), resposta, ctx({ caprichos: { lista: [a, b], sinais } }));
     expect(fiz.acao).toMatchObject({ op: 'feito', em: a.em });
     const naoFiz = cerebro.pensar(novoEstado(T0), 'ainda não fiz o que você pediu', ctx({ caprichos: { lista: [a], sinais } }));
     expect(naoFiz.acao).toMatchObject({ op: 'esqueci' });

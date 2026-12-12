@@ -31,8 +31,12 @@ export { reagirJogo, problemaDoJogo, sono, rival, ROTINA_PADRAO, type JogoAtual,
 export { lerJanela, reagirWeb, contarWeb, saiuDoAdulto, type Pagina, type CategoriaWeb } from './web';
 export { reagirMusica, contarFaixa, estiloDe, artistaFavorito, type Faixa, type EstiloMusica, type ReacaoMusica } from './musica';
 export {
-  entenderMine, responderMine, reagirMine, itemDoTermo, nomeDoItem, nomeDoMob, biomaDe, limparChat, linhasDePlaca, faltaDe, relativo, ladoDe, rumoDe, minerioDe,
+  entenderMine, responderMine, reagirMine, tickMine, falarMine, paginasDe, itemDoTermo, nomeDoItem, nomeDoMob, biomaDe, limparChat, linhasDePlaca, faltaDe, relativo, ladoDe, rumoDe, minerioDe,
   type EstadoMine, type AcaoMine, type PedidoMine, type MsgParaMine, type EventoMine, type CtxMine, type RespostaMine, type Recurso, type MotivoPlaca,
   type AlvoFaro, type Brincadeira,
 } from './minecraft';
+export {
+  CATALOGO_EXIGE, adiarExige, exigir, responderExige, verExige, tickExige, podeExigir, exigenciasPossiveis, ouviu as ouviuMine, fugiu as fugiuMine, tapa as tapaMine,
+  forcaTapa, nivelEquip, modeloExige, ESPERA_RESPOSTA, type IdExige, type ExigeAtiva, type Plano as PlanoMine,
+} from './mine-exige';
 export { entenderCaca, mobDoTermo, mobDoId, alvoEmPalavras, plural as pluralMob, TODOS as TODOS_CACA, type Mob, type PedidoCaca, type TipoMob } from './caca';

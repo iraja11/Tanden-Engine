@@ -639,7 +639,11 @@ function papo(intencao: string, msg: string, s: AnimaState, ctx: AnimaCtx, vars:
 const SECO = /^(ok|okay|k+|hm+|hum+|ah|aham|uhum|sim|nao|s|n|blz|beleza|ta|tá|sei|aff|hmm+|\.+|\?+|kk+)$/;
 
 /** Resposta ao que a pessoa escreveu para ela: lembra, aprende, opina e pergunta de volta. */
-export function responder(estado: AnimaState, msg: string, ctx: AnimaCtx, dica?: { intencao?: Intencao }): Reacao & { intencao: Intencao; aprendeu: Aprendido | null } {
+/**
+ * `dica.escuta`: o cérebro não achou assunto que se sustente na frase. Ela não chuta:
+ * devolve a frase (o espelho) ou pede para continuar (`conversa.escuta`).
+ */
+export function responder(estado: AnimaState, msg: string, ctx: AnimaCtx, dica?: { intencao?: Intencao; escuta?: boolean }): Reacao & { intencao: Intencao; aprendeu: Aprendido | null } {
   const { now } = ctx;
   const regra = intencaoDe(msg);
   // crise nunca é trocada por palpite do modelo
@@ -726,19 +730,26 @@ export function responder(estado: AnimaState, msg: string, ctx: AnimaCtx, dica?:
   if (!f && SECO.test(t) && intencao === 'eco') f = tenta('conversa.seco');
   if (!f && msg.split(/\s+/).length >= 40) f = tenta('conversa.longa');
   // o que a pessoa contou de si, devolvido na segunda pessoa: mostra que ela entendeu a frase, não só uma palavra
-  if (!f && (intencao === 'eco' || intencao === 'desabafo' || intencao === 'trabalho' || intencao === 'treino') && ctx.rand() < (intencao === 'eco' ? 0.7 : 0.35)) {
+  if (!f && (intencao === 'eco' || intencao === 'desabafo' || intencao === 'trabalho' || intencao === 'treino') && (dica?.escuta || ctx.rand() < (intencao === 'eco' ? 0.7 : 0.35))) {
     const e = espelhar(msg);
-    if (e && e.split(' ').length >= 3) f = tenta(`conversa.espelho.${intencao}`, { ...vars, espelho: e }) ?? tenta('conversa.espelho', { ...vars, espelho: e });
+    // o tom do assunto (trabalho, treino) só quando o cérebro disse o assunto: a regra antiga vê "faculdade" e acha que é chefe
+    const doAssunto = !dica?.escuta && dica?.intencao === intencao;
+    if (e && e.split(' ').length >= 3) f = (doAssunto ? tenta(`conversa.espelho.${intencao}`, { ...vars, espelho: e }) : null) ?? tenta('conversa.espelho', { ...vars, espelho: e });
   }
+  if (!f && dica?.escuta) f = tenta('conversa.escuta');
   if (!f) {
     const grupo = intencao === 'ideia' ? 'ideia' : `conversa.${intencao}`;
     f = tenta(grupo)
       ?? (intencao === 'tedio' ? tenta('ideia') : null)
+      // frase de verdade sem assunto que ela conheça: "continua" em vez de "vou guardar a palavra X"
+      ?? (msg.trim().split(/\s+/).length >= 4 ? tenta('conversa.escuta') : null)
       ?? tenta('conversa.eco', { ...vars, palavra: vars.palavra ?? 'isso' });
   }
 
   // às vezes ela emenda: uma pergunta sobre o que ainda não sabe, ou uma lembrança
-  if (f && intencao !== 'crise' && intencao !== 'rejeicao' && intencao !== 'desinstalar' && !SEM_EMENDA.has(intencao) && (!intencao.startsWith('papo.') || PAPO_EMENDA.has(intencao)) && !/\?\s*$/.test(f.texto)) {
+  // nunca quando a pessoa perguntou algo (ela responde, não muda de assunto) nem quando ela só está escutando
+  const perguntou = /\?\s*$/.test(msg);
+  if (f && !perguntou && !dica?.escuta && intencao !== 'tchau' && intencao !== 'crise' && intencao !== 'rejeicao' && intencao !== 'desinstalar' && !SEM_EMENDA.has(intencao) && (!intencao.startsWith('papo.') || PAPO_EMENDA.has(intencao)) && !/\?\s*$/.test(f.texto)) {
     const r = ctx.rand();
     // acabou de perguntar algo? dá um respiro antes da próxima pergunta
     const perguntouAgora = s.recentes.slice(-2).some((id) => id.startsWith('segue.'));

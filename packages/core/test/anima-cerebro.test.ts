@@ -447,7 +447,7 @@ describe('cérebro: rotina e world building', () => {
       'ordem.cumpre', 'ordem.resmunga', 'ordem.cede', 'ordem.recusa', 'ordem.recusa.encontro', 'ordem.recusa.encontro.insiste', 'ordem.negocia.porfavor', 'ordem.negocia.teamo',
       'ordem.negocia.carinho', 'ordem.negocia.contar', 'ordem.negocia.elogio', 'ordem.adia', 'ordem.adiado_feito', 'ordem.confirma.apagar', 'ordem.confirmado.apagar', 'ordem.poupou',
       'ordem.cancelou', 'ordem.escolha', 'ordem.naoentendi', 'ordem.naoachei', 'ordem.naoachei.busca', 'ordem.desfaz', 'ordem.nada_desfazer', 'motivo.intro', 'responde.conta',
-      'responde.hora', 'responde.data', 'sabe.tudo', 'sabe.nada', 'agenda.ver', 'agenda.ver.vazia', 'agenda.dela', 'agenda.dela.avisa', 'agenda.extra', 'estudo.lembrete',
+      'responde.hora', 'responde.data', 'conversa.naosei', 'conversa.escuta', 'sabe.tudo', 'sabe.nada', 'agenda.ver', 'agenda.ver.vazia', 'agenda.dela', 'agenda.dela.avisa', 'agenda.extra', 'estudo.lembrete',
       'estudo.perto', 'estudo.amanha', 'estudo.hoje', 'estudo.longe', 'estudo.depois', 'estudo.bronca', 'estudo.plano', 'nota.nome', 'ps.dela', 'feito.dado', 'feito.moeda',
       'feito.mundo', 'falhou', 'agua', 'bebeu', 'timer', 'agendaCriada', 'agendaChegando', 'mundoEditado', 'rolou', 'conversa.tchau', 'mundo.avisa',
       ...['profecia', 'lenda', 'rumor', 'personagem', 'segredo', 'ideia'].flatMap((g) => [`mundo.${g}.titulo`, `mundo.${g}.corpo`]),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PresencaAnima, type PresencaEntrada } from '../src/anima/presenca';
+import { PresencaAnima, REACOES_PRESENCA, type PresencaEntrada } from '../src/anima/presenca';
 
 const input: PresencaEntrada = { gesto: 'neutro', olhar: { x: 0, y: 0 }, foco: false, lendo: false, pensando: false, falando: false, texto: '', intensidade: 3 };
 const snapshot = (actor: PresencaAnima, frames: number, dt: number, value = input) => {
@@ -8,6 +8,74 @@ const snapshot = (actor: PresencaAnima, frames: number, dt: number, value = inpu
 };
 
 describe('presença corporal da Ânima', () => {
+  it('carinho fecha os olhos antes de sustentar o sorriso e o olhar ameaçador', () => {
+    const actor = new PresencaAnima(82);
+    actor.reagir('carinho');
+    const tender = snapshot(actor, 40, 1 / 30);
+    expect(tender.palpebras[0]).toBeGreaterThan(.5);
+    expect(tender.tracos.tensao).toBeLessThan(.01);
+    const possessive = snapshot(actor, 65, 1 / 30);
+    expect(Math.abs(possessive.tracos.sorriso)).toBeGreaterThan(.65);
+    expect(possessive.tracos.tensao).toBeGreaterThan(.3);
+    expect(possessive.palpebras[0]).toBeLessThan(.3);
+  });
+  it('a falsa mágoa revela a piscadela depois do biquinho', () => {
+    const actor = new PresencaAnima(8);
+    actor.reagir('manha');
+    const pout = snapshot(actor, 30, 1 / 30);
+    expect(pout.tracos.bico).toBeGreaterThan(.6);
+    const reveal = snapshot(actor, 63, 1 / 30);
+    expect(reveal.tracos.bico).toBeLessThan(.05);
+    expect(reveal.palpebras[0] - reveal.palpebras[1]).toBeGreaterThan(.5);
+    expect(Math.abs(reveal.tracos.sorriso)).toBeGreaterThan(.5);
+  });
+  it('recusa rajadas de interação, permite interrupção e não acumula reações na pausa', () => {
+    const actor = new PresencaAnima(1);
+    expect(actor.reagir('riso')).toBe(true);
+    expect(actor.reagir('susto')).toBe(false);
+    const before = snapshot(actor, 30, 1 / 30);
+    expect(actor.advance(300, input, false)).toEqual(before);
+    expect(actor.reagir('susto')).toBe(true);
+    expect(snapshot(actor, 1, 1 / 30).reacao).toBe('susto');
+    const end = snapshot(actor, 120, 1 / 30);
+    expect(end.reacao).toBeNull();
+    expect(Math.abs(end.tracos.sorriso)).toBeLessThan(.01);
+  });
+  it('todas as cenas são reprodutíveis e se acomodam sem ultrapassar os limites da malha', () => {
+    for (const scene of REACOES_PRESENCA) {
+      const a = new PresencaAnima(54), b = new PresencaAnima(54);
+      a.reagir(scene.id); b.reagir(scene.id);
+      for (let i = 0; i < 220; i++) {
+        const fa = structuredClone(a.advance(1 / 30, input));
+        b.advance(1 / 60, input);
+        expect(b.advance(1 / 60, input)).toEqual(fa);
+        expect(Math.abs(fa.cabeca.z)).toBeLessThan(.3);
+        expect(Math.abs(fa.corpo.frente)).toBeLessThan(.2);
+        expect(fa.palpebras.every(x => x >= 0 && x <= 1)).toBe(true);
+        expect(Object.values(fa.tracos).every(Number.isFinite)).toBe(true);
+      }
+      expect(a.advance(0, input).reacao).toBeNull();
+    }
+  });
+  it('não inicia brincadeiras autônomas enquanto ela fala, lê ou está triste', () => {
+    for (const context of [{ falando: true }, { lendo: true }, { pensando: true }, { gesto: 'triste' as const }]) {
+      const actor = new PresencaAnima(19);
+      for (let i = 0; i < 1500; i++) expect(actor.advance(1 / 30, { ...input, ...context }).reacao).toBeNull();
+    }
+  });
+  it('continua variando a atuação mesmo quando o humor limita o repertório', () => {
+    const actor = new PresencaAnima(19);
+    const seen: string[] = [];
+    let previous: string | null = null;
+    for (let i = 0; i < 5400; i++) {
+      const current = actor.advance(1 / 30, { ...input, gesto: 'raiva' }).reacao;
+      if (current && current !== previous) seen.push(current);
+      previous = current;
+    }
+    expect(seen.length).toBeGreaterThan(5);
+    expect(new Set(seen)).toEqual(new Set(['ironia', 'ameaca']));
+    for (let i = 1; i < seen.length; i++) expect(seen[i]).not.toBe(seen[i - 1]);
+  });
   it('mantém a mesma atuação a 30 e a 60 quadros por segundo', () => {
     const a = snapshot(new PresencaAnima(123), 600, 1 / 30);
     const b = snapshot(new PresencaAnima(123), 1200, 1 / 60);

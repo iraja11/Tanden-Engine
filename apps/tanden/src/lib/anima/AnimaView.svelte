@@ -8,6 +8,7 @@
   import Cena from './Cena.svelte';
   import Rosto from './Rosto.svelte';
   import RostoExperimental from './experimental/RostoExperimental.svelte';
+  import { sharedActor } from './experimental/portrait-renderer';
 
   // O corpo da Ânima: um busto gótico num camafeu (Rosto.svelte), com olhos que
   // seguem o ponteiro (no celular, olham em volta sozinhos), piscam e mudam de
@@ -291,6 +292,7 @@
       p.acted = true;
       clearTimeout(longTimer);
       anima.carinho();
+      if (experimental && !still) sharedActor.react('carinho');
       return;
     }
     if (p.acted && !drag) return;
@@ -312,6 +314,7 @@
     if (rub.flips >= 4) {
       rub = { flips: 0, dir: 0, at: now, lastX: e.clientX };
       anima.carinho();
+      if (experimental && !still) sharedActor.react('carinho');
     }
   }
 
@@ -324,7 +327,10 @@
     if (!drag) {
       if (p.acted) return;
       if (anima.prefs.escondida) anima.voltarDoEsconderijo();
-      else anima.cutucar();
+      else {
+        anima.cutucar();
+        if (experimental && !still) sharedActor.react('susto');
+      }
       return;
     }
     const d = drag;

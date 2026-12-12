@@ -12,6 +12,7 @@
 import { lerFaculdade, novaFaculdade, type Faculdade } from './faculdade';
 import type { Pedido } from './comandos';
 import type { Desfecho, Fator } from './vontade';
+import { lerExige, type ExigeAtiva } from './mine-exige';
 
 export type Campo = 'nota' | 'titulo' | 'texto' | 'quando' | 'busca' | 'tela' | 'evento' | 'duracao';
 export type Condicao = 'porfavor' | 'teamo' | 'carinho' | 'contar' | 'elogio';
@@ -94,7 +95,15 @@ export interface MemoriaCerebro {
    * Minecraft: as vezes que ela entrou no jogo com você; o placar dos mobs (dela e seu) e das brincadeiras
    * (esconde-esconde, pega-pega: quem ganhou mais)
    */
-  minecraft: { sessoes: number; minutos: number; mortes: number; presentes: number; ultima: number; abates: number; abatesVoce: number; vitorias: number; derrotas: number };
+  minecraft: {
+    sessoes: number; minutos: number; mortes: number; presentes: number; ultima: number; abates: number; abatesVoce: number; vitorias: number; derrotas: number;
+    /** o que ela exigiu e ainda não foi cumprido (mine-exige.ts); quantas você cumpriu e quantas falhou; quando pediu a última */
+    exigencia: ExigeAtiva | null; exigeFeitas: number; exigeFalhas: number; exigeEm: number;
+    /** você saiu do mundo devendo uma exigência (ela cobra quando você voltar) */
+    exigeFugiu: boolean;
+    /** o último tapa e quantos já foram; o último bilhete no baú e o último altar */
+    tapaEm: number; tapas: number; bilheteEm: number; altarEm: number;
+  };
   /** os últimos turnos da conversa, dos dois lados (para "ela quem?", "e você?", "mais uma", "não, eu nunca disse isso") */
   dialogo: Turno[];
   /** a melhor versão: a última vez que a pessoa treinou e quantas vezes ela já cobrou hoje */
@@ -104,7 +113,10 @@ export interface MemoriaCerebro {
 }
 
 export const novaMusica = (): MemoriaCerebro['musica'] => ({ dia: '', faixas: {}, artistas: {} });
-export const novoMinecraft = (): MemoriaCerebro['minecraft'] => ({ sessoes: 0, minutos: 0, mortes: 0, presentes: 0, ultima: 0, abates: 0, abatesVoce: 0, vitorias: 0, derrotas: 0 });
+export const novoMinecraft = (): MemoriaCerebro['minecraft'] => ({
+  sessoes: 0, minutos: 0, mortes: 0, presentes: 0, ultima: 0, abates: 0, abatesVoce: 0, vitorias: 0, derrotas: 0,
+  exigencia: null, exigeFeitas: 0, exigeFalhas: 0, exigeEm: 0, exigeFugiu: false, tapaEm: 0, tapas: 0, bilheteEm: 0, altarEm: 0,
+});
 
 export const novaMemoriaCerebro = (): MemoriaCerebro => ({
   consciencia: 0, vinculo: 0, pendente: null, ultimoPedido: null, ultimaNota: null, ultimaDecisao: null, ultimaAcao: null, pedidos: [], social: [],
@@ -171,7 +183,9 @@ export function lerMemoriaCerebro(raw: unknown): MemoriaCerebro {
       : novaMusica(),
     minecraft: obj(r.minecraft)
       ? { sessoes: num(r.minecraft.sessoes, 0, 0), minutos: num(r.minecraft.minutos, 0, 0), mortes: num(r.minecraft.mortes, 0, 0), presentes: num(r.minecraft.presentes, 0, 0), ultima: num(r.minecraft.ultima, 0),
-          abates: num(r.minecraft.abates, 0, 0), abatesVoce: num(r.minecraft.abatesVoce, 0, 0), vitorias: num(r.minecraft.vitorias, 0, 0), derrotas: num(r.minecraft.derrotas, 0, 0) }
+          abates: num(r.minecraft.abates, 0, 0), abatesVoce: num(r.minecraft.abatesVoce, 0, 0), vitorias: num(r.minecraft.vitorias, 0, 0), derrotas: num(r.minecraft.derrotas, 0, 0),
+          exigencia: lerExige(r.minecraft.exigencia), exigeFeitas: num(r.minecraft.exigeFeitas, 0, 0), exigeFalhas: num(r.minecraft.exigeFalhas, 0, 0), exigeEm: num(r.minecraft.exigeEm, 0),
+          exigeFugiu: r.minecraft.exigeFugiu === true, tapaEm: num(r.minecraft.tapaEm, 0), tapas: num(r.minecraft.tapas, 0, 0), bilheteEm: num(r.minecraft.bilheteEm, 0), altarEm: num(r.minecraft.altarEm, 0) }
       : novoMinecraft(),
     dialogo: arr(r.dialogo, turnoOk, TURNOS),
     exige: obj(r.exige)

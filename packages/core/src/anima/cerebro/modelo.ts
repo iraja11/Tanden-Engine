@@ -94,7 +94,7 @@ export function classificar(t: Texto, m: Modelo | null = modeloPadrao(), r: Rede
     for (let i = 0; i < final.length; i++) final[i] = PESO_REDE * p[i]! + (1 - PESO_REDE) * (pa.get(r.rotulos[i]!) ?? 0);
   }
   const ordem = [...final.keys()].sort((x, y) => final[y]! - final[x]!);
-  const top = ordem.slice(0, 3).map((i) => [r.rotulos[i]!, final[i]!] as [string, number]);
+  const top = ordem.slice(0, 6).map((i) => [r.rotulos[i]!, final[i]!] as [string, number]);
   return { rotulo: top[0]![0], p: top[0]![1], top, conhecidas };
 }
 

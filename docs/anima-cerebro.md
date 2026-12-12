@@ -17,6 +17,8 @@ texto → CRISE? (regra fixa, sempre na mensagem inteira)
       → várias intenções? ("oi! me lembra de X") → cada oração pensada em ordem
       → normalizar → memória de trabalho (o turno entra no diálogo) → pendência da conversa?
       → intenção (rede neural + modelo antigo + regras deterministas + sentimento + assunto da conversa)
+      → leitura: o palpite se sustenta na frase? (ordem sem pedido, assunto sem palavra do assunto,
+        menos de 20% de certeza) → senão, a próxima intenção que se sustenta, ou ela escuta
       → seguimento: "ela quem?", "e você?", "mais uma", "sim" à pergunta dela, "eu nunca disse isso"
       → capacidade exata: unidades, calendário, conta
       → comando:  campos → sentido → vontade → ação + fala
@@ -59,6 +61,7 @@ use "Ânima: mostrar o último pensamento" na paleta) para ver o raciocínio:
 | `memoria.ts` | Pendências (campo que falta, escolher entre notas, confirmar, negociação, adiado), pedidos recentes, última decisão, estudos vigiados, vínculo, consciência. |
 | `grafo.ts` | Fatos viram triplas; regras de encadeamento para frente (afinidade, conflito, suspeita, dilema medo×sonho, cuidado, aniversário e prova perto) com proveniência; consultas ("qual o nome do meu gato?", "quem é a Bia?"). |
 | `arco.ts` | Capítulos da relação (tempo junto **e** vínculo) e o eixo de consciência. |
+| `leitura.ts` | **A leitura**: confere o palpite da rede com a própria frase. `pede` (imperativo, "me lembra", "pode...", "onde eu anotei?"), `relata` (passado, "tô pensando", "ela tá"), `temAncora` (as palavras-assunto de cada intenção, tiradas da gramática: radicais que no máximo 6 intenções usam, com casamento por prefixo) e `perguntaDeSaber` ("o que é um buraco negro?"). Ver *A leitura*, abaixo. |
 | `dialogo.ts` | **A memória de trabalho**: os últimos 12 turnos dos dois lados. Cada fala dela guarda o grupo de onde saiu e o que citou (o vídeo, a música, o fato lembrado; nunca o título do site adulto), cada mensagem sua a intenção. Fala emendada ("que bom! do que você gosta?") vira um turno com as duas partes. |
 | `seguimento.ts` | A mensagem que só faz sentido com a de antes (ver *A conversa*, abaixo). |
 | `espelho.ts` | O espelho gramatical: troca a pessoa do verbo e do pronome ("eu briguei com meu irmão" → "você brigou com seu irmão"; "a gente foi" → "vocês foram"; "me sinto" → "você se sente"), com os irregulares e os ajustes de grafia (fiquei → ficou, comecei → começou). |
@@ -131,6 +134,45 @@ recusa continua sendo a explicação da decisão. Quando a rede hesita (menos de
 55%) e a conversa já tem um assunto (um `papo.*` ou um sentimento nos últimos
 6 minutos, entre as três intenções mais prováveis), o assunto segura a
 intenção.
+
+**A leitura (`leitura.ts`).** A rede sempre escolhe *alguma* das 166 intenções,
+mesmo quando a frase não é nenhuma delas; era daí que vinham as respostas "nada
+a ver". Agora cada palpite tem de se sustentar na frase:
+
+| a frase | antes | agora |
+| --- | --- | --- |
+| "meu amigo me chamou pra jogar valorant mas eu tenho prova sexta" | punha na agenda (82%) | espelho, com o botão "põe na agenda" |
+| "meu professor passou uma lista enorme e eu nem sei por onde começar" | lembrete (36%) | espelho |
+| "ela tá internada desde segunda" | buscava nas notas (17%) | "continua, tô te ouvindo" |
+| "calma, é só uma colega" | ficava 45 min calada | escuta |
+| "o final é muito doido" (depois de falar de filme) | trânsito (68%) | escuta |
+| "fiquei 2 horas esperando" | dizia a hora | espelho |
+| "o que é um buraco negro?" | "sim! (não sei o que você perguntou)" | `conversa.naosei`: admite que não sabe |
+| "e comida?" (depois de "qual sua cor favorita?") | fome | `dela.comida` |
+| "e se dividir por 5?" (depois de uma conta) | "pergunta boa. pra um humano." | continua do último resultado |
+
+As regras: **ordem** só se cumpre com forma de pedido, ou em frase telegráfica
+sem verbo ("prova de cálculo quinta às 10"); relato sem pedido nunca manda, e
+ordem abaixo de 30% sem pedido é chute. `calar` exige a palavra do assunto
+(errar custa 45 minutos de silêncio); `agua` é registro ("bebi água"), então o
+relato vale. **Assunto** (`papo.*`, fome, treino...) abaixo de 80% precisa de
+pelo menos uma palavra do assunto; emoções (triste, feliz, cansaço...) e
+intenções de forma (sim, não, concordo, risada...) não precisam. **Hora/data**
+só com pergunta, **repetir/insistir** só com pedido anterior. Quem não se
+sustenta dá lugar à próxima intenção (≥ 15%) que se sustenta; sem nenhuma, ela
+**escuta**: o espelho, ou `conversa.escuta` ("me conta mais", "acho que não
+peguei tudo"). Frase de 4+ palavras sem grupo também prefere `conversa.escuta`
+ao eco de palavra ("vou guardar a palavra X").
+
+Ela também não emenda pergunta aleatória ("posso saber seu nome?") quando você
+fez uma pergunta, e "sobre o trabalho" não vira o nome "Sobre"; com ela
+esperando o nome, uma ou duas palavras com inicial maiúscula são o nome (a rede
+lia "Pedro" como "perdão").
+
+Nos conjuntos rotulados (~850 frases), essas regras não derrubam nenhum acerto
+da rede (`test/anima-leitura.test.ts` confere). Os erros que sobram são da rede
+com certeza alta ("já morri umas 30 vezes" → saudade 74%): esses pedem exemplo
+rotulado na gramática, como as gírias.
 
 **Várias intenções numa mensagem.** "oi ânima! tô cansado, me lembra de beber
 água às 22h" é cortada em orações (`segmentar`: pontuação, vírgula, "e me",
@@ -457,6 +499,59 @@ assusta" pede isso de propósito. Falas com o rosto `vazia` viram sussurro no
 jogo (cinza, itálico, com som de caverna no seu ouvido), e dormindo sozinho
 você às vezes acorda com um bilhete do lado da cama.
 
+**A princesa (`cerebro/mine-exige.ts`).** Ela exige coisas, confere sozinha
+pelo que o mod vê e castiga. As exigências (16, no `CATALOGO_EXIGE`) dependem
+do momento: de dia, 3 flores em 10 min ou uma tulipa rosa antes de anoitecer;
+de noite, matar 5 zumbis ou não morrer até amanhecer; sem arma, uma espada de
+ferro para cima; com diamante, netherite; e mais bolo, o seu próximo
+diamante, maçã dourada, peça de armadura, cama de casal, dormir do lado dela,
+20 min sem gato ou sem aldeão e, na intensidade 2, três agachadas na frente dela
+(`reverencia`). Uma de cada vez, com intervalo de 25/14/9 min (pela
+intensidade), e nunca nos 3 primeiros minutos da sessão. "me pede alguma
+coisa" abre uma; "o que você quer?" diz quanto falta.
+
+- **Cumpriu:** `{t:"mimo"}`, que dá regeneração por 10 s e corações.
+- **Ignorou** (3 min sem dizer nada no chat e sem progresso): um tapa.
+- **Recusou** ("não", "nem fodendo") ou **falhou** (o prazo venceu, encostou no
+  gato, morreu): um tapa e mais um castigo. Pode ser `confiscar` (ela tira uma
+  coisa de valor do seu inventário e "me dá o que pegou" devolve), `birra`
+  (para de te proteger por 2 a 5 min) ou uma multa no contrato (`mine` /
+  `mine.recusa`, na intensidade 2 ou mais).
+- **Saiu do mundo devendo:** conta como falha, e na próxima entrada ela bate e
+  cobra (`mine.entrou.fugiu.tapa`).
+- **Pausa:** com o jogo pausado o mod para de mandar o estado, e o prazo para
+  junto (`adiarExige`).
+
+**O tapa** (`{t:"tapa", forca}`): ela vem até você e bate. Na doce só empurra;
+na 2 tira meio coração; na 3, um coração. Nunca deixa você com menos de 1
+coração, e o intervalo mínimo entre tapas é de 45 s. Além das exigências, ela
+bate quando você bate nela (revide), faz carinho em gato ou doma um (na frente
+dela), negocia com aldeão, doma lobo ou papagaio, ou pede ("me bate"). A fala do
+tapa vai colada depois da reação. Toggle `tandenAnimaTapa`.
+
+**Ciúme e posse.** Ciúme de aldeão (evento `negociou`, no máximo um a cada
+3 min) e de bicho domado (`domou`: lobo e papagaio têm falas próprias). Quando
+outro jogador fica 30 s colado em você, ela reclama dele pelo nome
+(`outroPerto`). Quando outro jogador te bate, ela vai atrás dele e dá até 3
+golpes, sem nunca matar (`vingou`). Cama nova (o ponto de renascer mudou) é casa
+nova: às vezes ela deixa uma placa de território ("propriedade / da ânima").
+
+**O equipamento dela.** Espada, machado ou armadura que você dá de presente
+ela veste, se for melhor que o que já tem (a peça velha vai para o bolso). Fica
+guardado no seu jogador (anexo `vanillaremix:anima_equip`), então ela volta
+armada na próxima sessão. Ela bate com o dano da arma, encantamentos inclusos,
+e nunca menos que uma espada de ferro. "o que você tá usando?" mostra o que
+ela tem, e "me devolve a espada" devolve tudo. Com a sua vida baixa, ela te dá
+comida do bolso (`cuidou`).
+
+**O lado escuro** (toggle `tandenAnimaDark`). Na intensidade 2 ou mais:
+
+- **Bilhete:** um livro assinado por ela aparece no próximo baú ou barril que
+  você abrir (`{t:"bilhete"}`, no máximo um a cada 30 min).
+- **Altar:** enquanto você dorme sozinho, ela acende velas pretas em volta da
+  cama e deixa uma placa (`{t:"altar"}`, no máximo um a cada 2 h; só ocupa ar).
+- **Confisco:** o castigo acima.
+
 **O chat.** No singleplayer, tudo o que você escreve vai para ela; com mais
 gente no mundo, só o que cita "Ânima". `entenderMine` separa:
 
@@ -475,6 +570,9 @@ gente no mundo, só o que cita "Ânima". `entenderMine` separa:
 | faro | "acha diamante pra mim", "tem ferro aqui perto?", "fareja" | `{t:"farejar", alvo}`; ela fala quando volta o evento `faro` |
 | placar | "quem matou mais?", "placar" | `mine.placar.ganhando/perdendo/zero` |
 | espreitar | "me assusta" | `{t:"acao", acao:"espreitar", longe}`, em silêncio |
+| exigência | "me pede alguma coisa", "o que você quer?", "sim dona", "não" | `responderExige`. "sim" e "não" só contam com uma exigência em aberto e em frase curta |
+| tapa | "me bate", "me dá um tapa" | `{t:"tapa"}` |
+| equipamento | "o que você tá usando?", "me devolve a espada" | a fala, ou `{t:"acao", acao:"desequipar"}` (o mod responde com `desequipou`) |
 | o resto | "me lembra de estudar amanhã às 10" | o cérebro de sempre (`pensar`), e a resposta volta para o chat do jogo |
 
 **Eventos do jogo** viram fala (`reagirMine`): entrou (primeira vez, saudade,
@@ -494,8 +592,12 @@ broncas de prova e de sono).
 
 Memória: `minecraft.sessoes/minutos/mortes/presentes`, e o placar:
 `abates` (dela), `abatesVoce`, `vitorias` e `derrotas` (dela, nas brincadeiras).
+E a princesa: `exigencia` (a aberta), `exigeFeitas`, `exigeFalhas`, `exigeEm`,
+`exigeFugiu`, `tapaEm`, `tapas`, `bilheteEm`, `altarEm`. O app chama
+`tickMine` a cada minuto (prazo, silêncio, exigência nova) e anota a multa
+(`RespostaMine.multa`) pelo `dona.multar`.
 
-Testes: `test/anima-minecraft.test.ts` (o novo) e o bloco Minecraft de
+Testes: `test/anima-mine-exige.test.ts` (a princesa), `test/anima-minecraft.test.ts` e o bloco Minecraft de
 `test/anima-cerebro.test.ts`. No mod, o autoteste do servidor também bate num
 zumbi até ele morrer e confere o evento `matou`.
 

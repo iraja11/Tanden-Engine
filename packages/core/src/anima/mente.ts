@@ -58,6 +58,9 @@ const TEMAS: Record<string, TemaFavorito> = {
   jogo: 'jogo', bebida: 'bebida', palavra: 'palavra', numero: 'numero',
 };
 
+/** O tema dito pelo nome ("comida", "cor"), para "e comida?" depois de "qual sua cor favorita?". */
+export const temaPeloNome = (w: string): TemaFavorito | null => TEMAS[dobra(w)] ?? null;
+
 /** Palavras que dizem o tema sem ser o nome dele ("filme de terror", "pizza", "rock"). */
 const TEMA_SINONIMO: Record<string, TemaFavorito> = {
   ...TEMAS, filmes: 'filme', terror: 'filme', horror: 'filme', cinema: 'filme', series: 'filme', anime: 'filme', animes: 'filme', suspense: 'filme', documentario: 'filme',
@@ -128,13 +131,20 @@ export const negou = (msg: string): boolean =>
 /** respostas que não são resposta ("ok", "hm", "oi") */
 const VAZIAS = /^(ok|okay|sim|s|hm+|hum+|aham|uhum|ta|blz|beleza|kk+|haha+|rs+|oi+|ola|e voce|e vc|tudo|tudo bem|bem|legal|certo|isso|serio|como assim|ue|hein|que|oq|o que|pq|por que|por favor|pfv|pf|obrigad[oa]|valeu|vlw|desculpa|foi mal|te amo|fala|anda|vai)$/;
 
+/** Palavras que abrem uma resposta e nunca são nome (preposição, artigo, pronome, advérbio, verbo comum). */
+const NAO_NOME = /^(sobre|de|do|da|dos|das|no|na|em|com|sem|para|pra|pro|por|pelo|pela|ate|o|a|os|as|um|uma|isso|isto|aquilo|esse|essa|ele|ela|eles|elas|voce|vc|tu|eu|nos|ai|la|aqui|ali|ja|agora|depois|antes|hoje|ontem|amanha|nada|tudo|algo|alguem|ninguem|qual|quem|como|onde|quando|porque|pq|mas|e|ou|tipo|deixa|esquece|sei|nem|talvez|acho|pode|hm+|ah+|uai|oxe|kk+|rs+|haha+|nao|sim|nunca|sempre|tambem|ainda|so|muito|pouco|mais|menos|bem|mal|certo|errado)\b/;
+
 export function entenderResposta(fatos: Fatos, espera: TipoFato, msg: string, now: number): { fatos: Fatos; novo: Aprendido | null; negou: boolean } {
   const r = msg.replace(/[.!…]+$/, '').trim();
-  if (negou(r)) return { fatos, novo: null, negou: true };
+  // "não", "prefiro não", "segredo": recusa curta. "não entendo nada de física" é outra conversa
+  if (negou(r) && r.split(/\s+/).length <= 4) return { fatos, novo: null, negou: true };
+  if (negou(r)) return { fatos, novo: null, negou: false };
   if (VAZIAS.test(dobra(r))) return { fatos, novo: null, negou: false };
   const n = r.split(/\s+/).length;
   if (!r || n > 9 || r.endsWith('?')) return { fatos, novo: null, negou: false };
   // nome é curto e não começa com verbo nem estado ("tô entediado" não é o nome "Tô")
+  // e é um nome: "sobre o trabalho" não é a pessoa se chamando "Sobre"
+  if (espera === 'nome' && !/^(e|eh|sou|me chamo|meu nome)\b/.test(dobra(r)) && (n > 2 || NAO_NOME.test(dobra(r)))) return { fatos, novo: null, negou: false };
   if (espera === 'nome' && (n > 4 || /^(to|ta|tou|estou|tava|estava|fiquei|vou|vo|quero|preciso|acho|sei|so|que|nossa|kk+|haha+|bom|boa|oi|ola|eae|eai)\b/.test(dobra(r)) && !/^(e|eh|sou|me chamo|meu nome)\b/.test(dobra(r)))) return { fatos, novo: null, negou: false };
   const molde = MOLDE[espera];
   if (!molde) return { fatos, novo: null, negou: false };

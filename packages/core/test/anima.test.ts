@@ -54,6 +54,8 @@ describe('ânima: cofre', () => {
       // música e Minecraft
       'artista', 'musica', 'album', 'vezes', 'faixas', 'jogador', 'vida', 'fome', 'bioma', 'y', 'item', 'mortes', 'sessoes', 'presentes', 'termo',
       'ela', 'voce', 'vitorias', 'derrotas', 'dist', 'minerio', 'rumo', 'mob', 'mobs', 'alvo', 'pegou', 'nenhum', 'pedidos',
+      // Minecraft: exigências, ciúme e equipamento
+      'feito', 'restam', 'arma', 'pecas', 'outro',
       // diálogo e capacidades
       'dito', 'pergunta', 'espelho', 'conversao', 'ano', 'anos', 'mes', 'faltam', 'passados', 'semanas',
       // o contrato, o tributo e a trava

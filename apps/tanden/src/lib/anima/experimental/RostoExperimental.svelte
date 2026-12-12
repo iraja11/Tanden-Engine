@@ -1,22 +1,25 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import type { Gesto, PresencaAcao } from '@tanden/core';
+  import type { Gesto, PresencaAcao, PresencaFase, PresencaReacao } from '@tanden/core';
   import { theme } from '../../theme.svelte';
   import Rosto from '../Rosto.svelte';
   import atlas from './expressoes.png';
   import articulation from './articulacao.png';
+  import matteUrl from './recorte.png';
+  import plateUrl from './fundo.png';
   import { createPortraitRenderer, expressionFrame, type PortraitState, type PortraitActor } from './portrait-renderer';
 
   let {
     gesto = 'neutro', look = { x: 0, y: 0 }, blink = false, cor = '#ff6fa8',
     chorando = false, size = 64, anima = true, pensando = false,
     falando = false, foco = false, lendo = false,
-    texto = '', intensidade = 2, actor, onpresence,
+    texto = '', intensidade = 2, atmosfera = .65, actor, onpresence, onreaction,
   }: {
     gesto?: Gesto; look?: { x: number; y: number }; blink?: boolean; cor?: string;
     chorando?: boolean; size?: number; anima?: boolean; pensando?: boolean;
     falando?: boolean; foco?: boolean; lendo?: boolean;
     texto?: string; intensidade?: number; actor?: PortraitActor; onpresence?: (action: PresencaAcao) => void;
+    atmosfera?: number; onreaction?: (reaction: PresencaReacao | null, phase: PresencaFase) => void;
   } = $props();
   let canvas: HTMLCanvasElement;
   let ready = $state(false);
@@ -27,7 +30,7 @@
   const portraitState: PortraitState = $derived({
     gesto, x: look.x, y: look.y, blink, speaking: falando, thinking: pensando,
     reading: lendo, focused: foco, crying: chorando,
-    text: texto, intensity: intensidade,
+    text: texto, intensity: intensidade, atmosphere: atmosfera,
     motion: anima && theme.motion === 'completo' && !reduced,
   });
   $effect(() => { void portraitState; repaint(); });
@@ -38,14 +41,20 @@
     const media = matchMedia('(prefers-reduced-motion: reduce)');
     const image = new Image();
     const speechImage = new Image();
+    const matte = new Image();
+    const plate = new Image();
     let assetsReady = false;
     let action: PresencaAcao | undefined;
+    let reaction: PresencaReacao | null | undefined, phase: PresencaFase | undefined;
     const draw = (now: number) => {
       raf = 0;
       if (disposed || !renderer || !visible || document.hidden) return;
       if (now - last >= 32 || !portraitState.motion) {
         const frame = renderer.draw(now, portraitState);
         if (frame.acao !== action) { action = frame.acao; onpresence?.(action); }
+        if (frame.reacao !== reaction || frame.fase !== phase) {
+          reaction = frame.reacao; phase = frame.fase; onreaction?.(reaction, phase);
+        }
         last = now;
       }
       if (portraitState.motion) raf = requestAnimationFrame(draw);
@@ -76,7 +85,7 @@
     const restore = () => {
       if (disposed || !assetsReady) return;
       renderer?.dispose();
-      renderer = createPortraitRenderer(canvas, image, speechImage, actor);
+      renderer = createPortraitRenderer(canvas, { atlas: image, articulation: speechImage, matte, plate }, actor);
       ready = !!renderer;
       wake();
     };
@@ -84,7 +93,9 @@
     canvas.addEventListener('webglcontextrestored', restore);
     image.src = atlas;
     speechImage.src = articulation;
-    void Promise.all([image.decode(), speechImage.decode()]).then(() => { assetsReady = true; restore(); }).catch(() => {
+    matte.src = matteUrl;
+    plate.src = plateUrl;
+    void Promise.all([image.decode(), speechImage.decode(), matte.decode(), plate.decode()]).then(() => { assetsReady = true; restore(); }).catch(() => {
       if (!disposed) failed = !image.naturalWidth;
     });
     return () => {

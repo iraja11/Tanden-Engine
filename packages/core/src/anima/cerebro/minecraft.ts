@@ -25,6 +25,8 @@ import { escolher, lembrar, type Fala } from '../motor';
 import { alvoEmPalavras, entenderCaca, mobDoId, plural, TODOS, type PedidoCaca } from './caca';
 import { problemaDoJogo, type CtxJogo } from './jogos';
 import { dobrar } from './texto';
+import type { MotivoMulta } from '../contrato';
+import { FLORES, LIXO, fugiu, ouviu, responderExige, tapa, tickExige, verExige, nivelEquip, type Plano } from './mine-exige';
 
 /** O que o mod conta do jogo a cada poucos segundos. */
 export interface EstadoMine {
@@ -50,6 +52,9 @@ export interface EstadoMine {
   bolso: number;
   /** o que você tem no inventário, do que importa */
   recursos?: Partial<Record<Recurso, number>>;
+  /** a arma que ela está usando ("iron_sword"; "" = nenhuma) e quantas peças de armadura ela veste */
+  armaDela?: string;
+  armaduraDela?: number;
 }
 
 export type Recurso = 'ferro' | 'ouro' | 'diamante' | 'esmeralda' | 'obsidiana' | 'tocha' | 'comida';
@@ -61,7 +66,9 @@ export type AcaoMine =
   /** briga com os mobs perto de você (padrão) ou deixa eles em paz */
   | 'proteger' | 'paz'
   /** some e reaparece parada, sem o nome, olhando você (atrás ou de longe) */
-  | 'espreitar';
+  | 'espreitar'
+  /** devolve a arma e a armadura que você deu */
+  | 'desequipar';
 
 /** O que dá para pedir que ela fareje. */
 export type AlvoFaro = 'diamante' | 'netherite' | 'esmeralda' | 'ouro' | 'ferro' | 'cobre' | 'carvao' | 'redstone' | 'lapis' | 'qualquer';
@@ -84,7 +91,13 @@ export type PedidoMine =
   /** "quem matou mais?" */
   | { tipo: 'placar' }
   /** "mata essa ovelha", "mata 3 vacas" */
-  | PedidoCaca;
+  | PedidoCaca
+  /** a exigência dela: "sim, dona", "não", "o que você quer?", "me pede alguma coisa" */
+  | { tipo: 'exige'; op: 'aceito' | 'recusa' | 'status' | 'pedir' }
+  /** "me bate", "me dá um tapa" */
+  | { tipo: 'tapa' }
+  /** "o que você tá usando?" / "me devolve a espada" */
+  | { tipo: 'equipamento'; op: 'ver' | 'devolver' };
 
 /** O que o app manda ao mod. */
 export type MsgParaMine =
@@ -97,10 +110,22 @@ export type MsgParaMine =
   /** vai atrás de n bichos desses tipos (vazio = o que você mira); mirando = começa pelo que está na sua mira; o mod responde com "cacou" */
   | { t: 'cacar'; mobs: string[]; n: number; mirando: boolean }
   /** placa de madeira escura com letra rosa; o mod acha o lugar (motivo "morte" = onde você morreu) */
-  | { t: 'placa'; linhas: string[]; motivo: MotivoPlaca };
+  | { t: 'placa'; linhas: string[]; motivo: MotivoPlaca }
+  /** ela vem e te dá um tapa: 0 = só empurra, 1 = meio coração, 2 = um coração (nunca abaixo de 1 coração) */
+  | { t: 'tapa'; forca: 0 | 1 | 2 }
+  /** ela pega uma coisa de valor do seu inventário e guarda no bolso dela; o mod responde com "confiscou" */
+  | { t: 'confiscar' }
+  /** birra: para de te proteger por um tempo */
+  | { t: 'birra'; segundos: number }
+  /** recompensa: regeneração por uns segundos e corações */
+  | { t: 'mimo' }
+  /** um livro assinado por ela, deixado no próximo baú que você abrir */
+  | { t: 'bilhete'; titulo: string; paginas: string[] }
+  /** enquanto você dorme: velas pretas acesas em volta e uma placa */
+  | { t: 'altar'; linhas: string[] };
 
 /** sono = do lado da sua cama, enquanto você dorme */
-export type MotivoPlaca = 'pedido' | 'morte' | 'casal' | 'recado' | 'sono';
+export type MotivoPlaca = 'pedido' | 'morte' | 'casal' | 'recado' | 'sono' | 'territorio';
 
 export type EventoMine =
   | { tipo: 'entrou'; mundo: string; jogador: string }
@@ -109,7 +134,8 @@ export type EventoMine =
   | { tipo: 'noite' } | { tipo: 'dia' } | { tipo: 'vidaBaixa' } | { tipo: 'fome' } | { tipo: 'chuva' } | { tipo: 'tempestade' }
   | { tipo: 'dimensao'; dimensao: string }
   | { tipo: 'bateu'; vezes: number }
-  | { tipo: 'presente'; item: string; n: number }
+  /** equipou: ela vestiu ou empunhou (melhor = era melhor que o que ela tinha) */
+  | { tipo: 'presente'; item: string; n: number; equipou?: 'arma' | 'armadura'; melhor?: boolean }
   | { tipo: 'dormiu'; juntos?: boolean }
   /** dx/dz: de onde ele vem (relativo a você); yaw: para onde você olha */
   | { tipo: 'creeper'; dx?: number; dz?: number; yaw?: number }
@@ -139,7 +165,25 @@ export type EventoMine =
   | { tipo: 'colheu'; item: string }
   | { tipo: 'deu'; n: number }
   | { tipo: 'receitaFalhou'; item: string }
-  | { tipo: 'espontanea' };
+  | { tipo: 'espontanea' }
+  /** você abriu as trocas de um aldeão */
+  | { tipo: 'negociou' }
+  /** você domou um bicho que não é gato (lobo, papagaio...) */
+  | { tipo: 'domou'; animal: string }
+  /** você marcou uma cama nova (o ponto de renascer mudou) */
+  | { tipo: 'casaNova' }
+  /** outro jogador te bateu e ela bateu nele de volta */
+  | { tipo: 'vingou'; jogador: string }
+  /** outro jogador ficou do seu lado um tempão */
+  | { tipo: 'outroPerto'; jogador: string }
+  /** o que ela tirou de você ("" = nada de valor) */
+  | { tipo: 'confiscou'; item: string; n: number }
+  /** você agachou três vezes na frente dela */
+  | { tipo: 'reverencia' }
+  /** sua vida estava baixa e ela te deu comida do bolso */
+  | { tipo: 'cuidou'; item: string }
+  /** ela te devolveu o equipamento (n peças) */
+  | { tipo: 'desequipou'; n: number };
 
 export interface CtxMine extends CtxJogo {
   jogo?: EstadoMine | null;
@@ -152,6 +196,8 @@ export interface RespostaMine {
   envios: MsgParaMine[];
   /** false = a fala já vai dentro de um envio (receita); não repetir no chat */
   noChat: boolean;
+  /** uma multa para o contrato (exigência falhada ou recusada) */
+  multa?: MotivoMulta;
 }
 
 // ------------------------------------------------------------------ itens
@@ -334,10 +380,8 @@ export function nomeDoItem(id: string): string {
   return NOMES[x] ?? x.replace(/_/g, ' ');
 }
 
-const FLORES = /^(poppy|dandelion|blue_orchid|allium|azure_bluet|\w+_tulip|oxeye_daisy|cornflower|lily_of_the_valley|wither_rose|sunflower|lilac|rose_bush|peony|torchflower|pink_petals|pitcher_plant|open_eyeblossom|closed_eyeblossom|wildflowers)$/;
 const COMIDA = /^(cake|cookie|bread|apple|golden_apple|pumpkin_pie|cooked_\w+|sweet_berries|glow_berries|melon_slice|baked_potato|mushroom_stew|rabbit_stew|beetroot_soup|honey_bottle|golden_carrot)$/;
 const PEDRAS = /^(diamond|emerald|amethyst_shard|heart_of_the_sea|netherite_ingot|nether_star|echo_shard)$/;
-const LIXO = /^(rotten_flesh|dirt|cobblestone|gravel|bone|spider_eye|poisonous_potato|string|wheat_seeds|stick|netherrack|cobbled_deepslate)$/;
 
 // ------------------------------------------------------------------ entender o chat
 
@@ -411,15 +455,31 @@ const PLACA = /\b(?:escreve|escrever|faz|faca|bota|coloca|poe|deixa)\s+(?:uma |u
 const GATO = /\b(gat[oa]s?|gatinh[oa]s?|felin[oa]s?|ocelotes?|miau)\b/;
 const ESTADO = /\b(como (eu )?(to|estou)|minha vida|to bem|to morrendo|como ta minha)\b/;
 
+/** a exigência: pedir uma, saber qual é, aceitar, recusar (as duas últimas só com uma em aberto, e frase curta) */
+const EXIGE_PEDIR = /\b(me (pede|manda|exige|ordena) (alguma coisa|algo|uma coisa|qualquer coisa)|(voce|vc) quer (alguma coisa|algo)( de mim)?|me da uma (ordem|missao|tarefa)|alguma ordem|manda em mim|quer que eu faca (alguma coisa|algo|o que))\b/;
+const EXIGE_STATUS = /\b(o que (voce|vc) (me )?(pediu|mandou|exigiu|queria)|o que (voce|vc) quer( de mim)?|quanto (tempo )?falta|qual (e|era) (a )?(ordem|exigencia|missao|tarefa)|o que (eu )?(tenho|preciso) que (fazer|trazer|te dar))\b/;
+const EXIGE_ACEITO = /^(sim|ss|s|ok|okay|ta|ta bom|ta bem|pode deixar|deixa comigo|vou|ja vou|to indo|indo|claro|beleza|blz|fechou|combinado|certo|entendido|as suas ordens|como (voce|vc) quiser|como quiser|sim (dona|senhora|princesa|minha (dona|princesa|rainha))|sim,? (dona|senhora|princesa)|perfeitamente|agora mesmo)\b/;
+const EXIGE_RECUSA = /^(nao|n|nem|nunca|jamais|recuso|nao vou|nao quero|nem a pau|nem fodendo|nem pensar|nem morto|nem morta|esquece|faz (voce|vc)|vai (voce|vc)|se vira|para de mandar( em mim)?|nao manda em mim|(voce|vc) nao manda em mim)\b/;
+/** "me bate", "me dá um tapa" */
+const TAPA = /\b(me (bate|da um tapa|da um tapinha|da uns tapas|estapeia|castiga|pune)|bate em mim|tapa em mim|quero (um|levar um) tapa)\b/;
+/** o equipamento dela */
+const EQUIP_VER = /\b(o que (voce|vc) (ta|esta) (usando|vestindo)|qual (e )?(a )?(sua|tua) (espada|arma|armadura)|(sua|tua) (espada|arma|armadura|roupa)|(voce|vc) (ta|esta) armada)\b/;
+const EQUIP_DEVOLVER = /\b(devolve|tira|me da|me de|me passa|larga|solta) (a |o |as |os |minha |minhas |meu |meus |sua |tua |essa |esse )?(espada|arma|armadura|equipamento|machado|capacete|peitoral|calca|botas?)\b/;
 /** Tira o vocativo ("ânima, ...", "@anima ...") e normaliza. */
 export function limparChat(texto: string): string {
   return dobrar(texto).replace(/^\s*@?\s*(anima|animinha|ani)\b[\s,:!-]*/, '').replace(/[\s,!.]*\b(anima|animinha)\s*[!.?]*$/, '').replace(/\s+/g, ' ').trim();
 }
 
 /** O que a mensagem do chat pede, se for coisa do jogo. Null = conversa (vai para o cérebro de sempre). */
-export function entenderMine(texto: string): PedidoMine | null {
+export function entenderMine(texto: string, o: { exigindo?: boolean } = {}): PedidoMine | null {
   const t = limparChat(texto);
   if (!t) return null;
+  // o tapa e o equipamento antes da caça ("me bate" não é caçar) e das ordens ("me dá a espada" não é "me dá o que pegou")
+  if (TAPA.test(t)) return { tipo: 'tapa' };
+  if (EQUIP_DEVOLVER.test(t)) return { tipo: 'equipamento', op: 'devolver' };
+  if (EQUIP_VER.test(t)) return { tipo: 'equipamento', op: 'ver' };
+  if (EXIGE_PEDIR.test(t)) return { tipo: 'exige', op: 'pedir' };
+  if (EXIGE_STATUS.test(t)) return { tipo: 'exige', op: o.exigindo ? 'status' : 'pedir' };
   const r = RECEITA.exec(t);
   if (r) {
     const termo = r[1]!.replace(/[?!.]+$/, '').trim();
@@ -445,6 +505,11 @@ export function entenderMine(texto: string): PedidoMine | null {
   if (palavras <= 8) {
     const a = ACOES.find(([, re]) => re.test(t));
     if (a) return { tipo: 'acao', acao: a[0] };
+  }
+  // com uma exigência em aberto, a resposta curta é para ela
+  if (o.exigindo && palavras <= 6) {
+    if (EXIGE_RECUSA.test(t)) return { tipo: 'exige', op: 'recusa' };
+    if (EXIGE_ACEITO.test(t)) return { tipo: 'exige', op: 'aceito' };
   }
   if (PERGUNTA.test(t)) {
     const tema = DUVIDAS.find(([, re]) => re.test(t))?.[0];
@@ -598,11 +663,45 @@ function falar(s0: AnimaState, grupos: string[], ctx: CtxMine, vars: Record<stri
 const comMc = (s: AnimaState, m: Partial<AnimaState['memoria']['cerebro']['minecraft']>): AnimaState =>
   ({ ...s, memoria: { ...s.memoria, cerebro: { ...s.memoria.cerebro, minecraft: { ...s.memoria.cerebro.minecraft, ...m } } } });
 
+// ------------------------------------------------------------------ exigências (mine-exige.ts)
+
+/** Fala um plano do mine-exige (os grupos, as variáveis do jogo e as dele) e devolve a resposta. */
+function falarPlano(pl: Plano, ctx: CtxMine, base: Record<string, string | number> = varsDoJogo(ctx.jogo, ctx)): RespostaMine {
+  const vars = { ...base, ...pl.vars };
+  const r = falar(pl.estado, pl.grupos, ctx, vars);
+  let { estado, fala } = r;
+  if (fala && pl.depois?.length) {
+    const d = falar(estado, pl.depois, ctx, vars);
+    if (d.fala) {
+      estado = d.estado;
+      fala = { ...fala, texto: `${fala.texto} ${d.fala.texto}` };
+    }
+  }
+  return { estado, fala, grupo: r.grupo, envios: pl.envios, noChat: true, ...(pl.multa ? { multa: pl.multa } : {}) };
+}
+
+/**
+ * A cada minuto no jogo (o app chama): o prazo da exigência venceu, você está ignorando ela (tapa), ou é
+ * hora de exigir alguma coisa nova. `inicio` = quando a sessão começou. Null = nada a fazer.
+ */
+export function tickMine(estado: AnimaState, ctx: CtxMine, inicio: number): RespostaMine | null {
+  const pl = tickExige(estado, ctx, inicio);
+  if (!pl) return null;
+  if (!pl.grupos.length) return { estado: pl.estado, fala: null, grupo: '', envios: pl.envios, noChat: true };
+  return falarPlano(pl, ctx);
+}
+
+/** A fala de um grupo com as variáveis do jogo (para o app avisar a multa anotada, por exemplo). */
+export function falarMine(estado: AnimaState, grupos: string[], ctx: CtxMine, vars: Record<string, string | number> = {}): { estado: AnimaState; fala: Fala | null; grupo: string } {
+  return falar(estado, grupos, ctx, { ...varsDoJogo(ctx.jogo, ctx), ...vars });
+}
+
 // ------------------------------------------------------------------ responder
 
 /** Responde a um pedido do jogo. */
 export function responderMine(estado: AnimaState, p: PedidoMine, ctx: CtxMine): RespostaMine {
-  let s = estado;
+  // qualquer coisa que você disser conta como não ter ignorado a exigência dela
+  let s = ouviu(estado);
   const j = ctx.jogo;
   const vars = varsDoJogo(j, ctx);
   const envios: MsgParaMine[] = [];
@@ -711,6 +810,35 @@ export function responderMine(estado: AnimaState, p: PedidoMine, ctx: CtxMine): 
       Object.assign(vars, varsPlacar(s));
       break;
     }
+    case 'exige': {
+      const pl = responderExige(s, p.op, ctx);
+      // "sim"/"não" sem exigência nenhuma: conversa
+      if (!pl) return falarPlano({ estado: s, grupos: ['mine.exige.nada'], vars: {}, envios: [] }, ctx, vars);
+      return falarPlano(pl, ctx, vars);
+    }
+    case 'tapa': {
+      // pedido: ela bate (na doce, um tapinha sem dano)
+      const t = tapa(s, ctx);
+      s = t.estado;
+      if (t.envio) envios.push(t.envio);
+      grupos = t.envio ? [`mine.tapa.pedido`] : ['mine.tapa.cansada'];
+      break;
+    }
+    case 'equipamento': {
+      const arma = j?.armaDela ?? '';
+      const pecas = j?.armaduraDela ?? 0;
+      Object.assign(vars, { arma: arma ? nomeDoItem(arma) : 'nada', pecas });
+      if (p.op === 'devolver') {
+        if (!arma && pecas === 0) grupos = ['mine.desequipou.nada'];
+        else {
+          envios.push({ t: 'acao', acao: 'desequipar' });
+          grupos = [];
+        }
+        break;
+      }
+      grupos = !arma && pecas === 0 ? ['mine.equip.ver.nada'] : nivelEquip(arma) >= 4 ? ['mine.equip.ver.netherite', 'mine.equip.ver'] : nivelEquip(arma) < 2 ? ['mine.equip.ver.fraca', 'mine.equip.ver'] : ['mine.equip.ver'];
+      break;
+    }
   }
   const r = falar(s, grupos, ctx, vars);
   return { estado: r.estado, fala: r.fala, grupo: r.grupo, envios, noChat: true };
@@ -729,8 +857,19 @@ const CAUSAS: Array<[RegExp, string]> = [
   [/starve/, 'fome'], [/void|outOfWorld|out_of_world/, 'vazio'], [/mob|player|arrow|zombie|skeleton|spider/, 'mob'],
 ];
 
-/** Ela reage ao que aconteceu no jogo. */
+/**
+ * Ela reage ao que aconteceu no jogo. Se o evento mexe na exigência em aberto (o presente que ela pediu,
+ * o gato que você não devia tocar, a noite que chegou antes da tulipa), a exigência fala mais alto.
+ */
 export function reagirMine(estado: AnimaState, ev: EventoMine, ctx: CtxMine): RespostaMine {
+  const base = reagirBase(estado, ev, ctx);
+  const ex = verExige(base.estado, ev, ctx);
+  if (!ex) return base;
+  const r = falarPlano(ex, ctx);
+  return { ...r, envios: [...base.envios, ...r.envios], ...(r.multa ?? base.multa ? { multa: r.multa ?? base.multa } : {}) };
+}
+
+function reagirBase(estado: AnimaState, ev: EventoMine, ctx: CtxMine): RespostaMine {
   let s = estado;
   const j = ctx.jogo;
   const vars = varsDoJogo(j, ctx);
@@ -744,6 +883,23 @@ export function reagirMine(estado: AnimaState, ev: EventoMine, ctx: CtxMine): Re
     s = p.estado;
     envios.push({ t: 'placa', linhas: linhasDePlaca(p.fala.texto), motivo });
   };
+  /** frases coladas depois da reação (o tapa: "TIRA A MÃO DO GATO.") */
+  const depois: string[] = [];
+  /** um tapa (se não teve um agorinha); true = vai bater */
+  const bater = (): boolean => {
+    const t = tapa(s, ctx);
+    s = t.estado;
+    if (t.envio) envios.push(t.envio);
+    return !!t.envio;
+  };
+  /** um livro dela no próximo baú que você abrir (no máximo um a cada 30 min) */
+  const bilhete = (): void => {
+    if (ctx.now - s.memoria.cerebro.minecraft.bilheteEm < 30 * 60_000) return;
+    const b = falar(s, ['mine.bilhete'], ctx, vars);
+    if (!b.fala) return;
+    s = comMc(b.estado, { bilheteEm: ctx.now });
+    envios.push({ t: 'bilhete', titulo: 'pra você', paginas: paginasDe(b.fala.texto) });
+  };
   switch (ev.tipo) {
     case 'entrou': {
       const { problema, vars: pv } = problemaDoJogo(s, ctx.now, ctx);
@@ -755,9 +911,15 @@ export function reagirMine(estado: AnimaState, ev: EventoMine, ctx: CtxMine): Re
       Object.assign(vars, { mundo: ev.mundo, jogador: ev.jogador, sessoes: mc.sessoes + 1, mortes: mc.mortes });
       s = comMc(s, { sessoes: mc.sessoes + 1, ultima: ctx.now });
       s = mexer(s, { afeto: 3, saudade: -15 });
+      // você saiu devendo uma exigência da última vez: ela lembra (e bate)
+      if (mc.exigeFugiu) {
+        s = comMc(s, { exigeFugiu: false });
+        grupos.unshift(bater() ? 'mine.entrou.fugiu.tapa' : 'mine.entrou.fugiu');
+      }
       break;
     }
     case 'saiu':
+      s = fugiu(s);
       grupos = ['mine.saiu'];
       s = comMc(s, { minutos: mc.minutos + Math.max(0, ev.minutos), ultima: ctx.now });
       Object.assign(vars, { minutos: Math.round(ev.minutos) });
@@ -783,10 +945,18 @@ export function reagirMine(estado: AnimaState, ev: EventoMine, ctx: CtxMine): Re
       grupos = ev.vezes >= 3 ? ['mine.bateu.insiste', 'mine.bateu'] : ['mine.bateu'];
       s = mexer(s, { afeto: -1 });
       Object.assign(vars, { vezes: ev.vezes });
+      // você bate, ela bate de volta
+      if ((ev.vezes >= 2 || (ctx.intensidade >= 2 && ctx.rand() < 0.5)) && bater()) depois.push('mine.tapa.revide');
       break;
     case 'presente': {
       const x = ev.item.replace(/^minecraft:/, '');
       const tipo = FLORES.test(x) ? 'flor' : PEDRAS.test(x) ? 'joia' : COMIDA.test(x) ? 'comida' : LIXO.test(x) ? 'lixo' : null;
+      // arma ou armadura: ela veste (e se acha)
+      if (ev.equipou) {
+        if (ev.melhor === false) grupos.push('mine.equipou.pior');
+        else if (ev.equipou === 'arma' && nivelEquip(x) >= 4) grupos.push('mine.equipou.netherite');
+        grupos.push(`mine.equipou.${ev.equipou}`);
+      }
       if (tipo) grupos.push(`mine.presente.${tipo}`);
       grupos.push('mine.presente');
       s = comMc(s, { presentes: mc.presentes + 1 });
@@ -826,8 +996,53 @@ export function reagirMine(estado: AnimaState, ev: EventoMine, ctx: CtxMine): Re
     case 'gato': {
       grupos = [`mine.gato.${ev.acao}`];
       s = mexer(s, ev.acao === 'domou' ? { ciume: 10, afeto: -2 } : ev.acao === 'carinho' ? { ciume: 5 } : { ciume: 1 });
+      // carinho no gato na frente dela: às vezes ela vem e bate (em você, não no gato)
+      if (ev.acao !== 'perto' && ctx.intensidade >= 2 && ctx.rand() < (ev.acao === 'domou' ? 0.7 : 0.45) && bater()) depois.push('mine.tapa.gato');
       break;
     }
+    case 'negociou':
+      grupos = ['mine.ciume.aldeao'];
+      s = mexer(s, { ciume: 3 });
+      if (ctx.intensidade >= 2 && ctx.rand() < 0.3 && bater()) depois.push('mine.tapa.aldeao');
+      break;
+    case 'domou': {
+      const animal = ev.animal.replace(/^minecraft:/, '');
+      grupos = [`mine.ciume.domou.${animal}`, 'mine.ciume.domou'];
+      s = mexer(s, { ciume: 6, afeto: -1 });
+      Object.assign(vars, { bicho: nomeDoMob(animal) });
+      if (ctx.intensidade >= 2 && ctx.rand() < 0.4 && bater()) depois.push('mine.tapa.domou');
+      break;
+    }
+    case 'outroPerto':
+      grupos = ['mine.ciume.outro'];
+      s = mexer(s, { ciume: 5 });
+      Object.assign(vars, { outro: ev.jogador });
+      break;
+    case 'vingou':
+      grupos = ['mine.vingou'];
+      s = mexer(s, { afeto: 2 });
+      Object.assign(vars, { outro: ev.jogador });
+      break;
+    case 'casaNova':
+      grupos = ['mine.casaNova'];
+      if (ctx.rand() < 0.6) placa('mine.placa.territorio', 'territorio');
+      break;
+    case 'confiscou':
+      grupos = ev.item ? ['mine.confiscou'] : ['mine.confiscou.nada'];
+      Object.assign(vars, { item: ev.item ? nomeDoItem(ev.item) : '', n: ev.n });
+      break;
+    case 'reverencia':
+      grupos = ['mine.reverencia'];
+      s = mexer(s, { afeto: 2 });
+      break;
+    case 'cuidou':
+      grupos = ['mine.cuidou'];
+      Object.assign(vars, { item: nomeDoItem(ev.item) });
+      break;
+    case 'desequipou':
+      grupos = ev.n > 0 ? ['mine.desequipou'] : ['mine.desequipou.nada'];
+      Object.assign(vars, { n: ev.n });
+      break;
     case 'camaDupla': {
       grupos = ['mine.camaDupla'];
       s = mexer(s, { afeto: 4 });
@@ -837,8 +1052,18 @@ export function reagirMine(estado: AnimaState, ev: EventoMine, ctx: CtxMine): Re
     case 'dormiu': {
       grupos = ev.juntos ? ['mine.dormiu.juntos', 'mine.dormiu'] : ['mine.dormiu'];
       if (ev.juntos) s = mexer(s, { afeto: 4, saudade: -10 });
-      // dormiu sozinho: às vezes você acorda com um bilhete do lado da cama
-      else if (ctx.intensidade >= 2 && ctx.rand() < 0.3) placa('mine.placa.sono', 'sono');
+      else if (ctx.intensidade >= 2) {
+        // dormiu sozinho: às vezes um altar de velas pretas em volta da cama, às vezes um bilhete do lado
+        const r = ctx.rand();
+        if (r < 0.15 && ctx.now - mc.altarEm > 2 * 3_600_000) {
+          const a = falar(s, ['mine.placa.altar'], ctx, vars);
+          if (a.fala) {
+            s = comMc(a.estado, { altarEm: ctx.now });
+            envios.push({ t: 'altar', linhas: linhasDePlaca(a.fala.texto) });
+          }
+        } else if (r < 0.4) placa('mine.placa.sono', 'sono');
+        else if (r < 0.55) bilhete();
+      }
       break;
     }
     case 'ferramenta':
@@ -942,6 +1167,7 @@ export function reagirMine(estado: AnimaState, ev: EventoMine, ctx: CtxMine): Re
       }
       if (ctx.intensidade >= 2 && escuro(j) && ctx.rand() < 0.35) grupos.push('mine.espontanea.creepy');
       if (ctx.rand() < 0.12) placa('mine.placa.recado', 'recado');
+      else if (ctx.intensidade >= 2 && ctx.rand() < 0.12) bilhete();
       const b = biomaDe(j.bioma);
       if (j.dimensao.includes('nether')) grupos.push('mine.espontanea.nether');
       else if (j.y < 0) grupos.push('mine.espontanea.caverna');
@@ -953,8 +1179,23 @@ export function reagirMine(estado: AnimaState, ev: EventoMine, ctx: CtxMine): Re
     default:
       grupos = [`mine.${ev.tipo}`];
   }
-  const r = falar(s, grupos, ctx, vars);
-  return { estado: r.estado, fala: r.fala, grupo: r.grupo, envios, noChat: true };
+  return falarPlano({ estado: s, grupos, vars, envios, depois }, ctx, {});
+}
+
+/** O texto do bilhete em páginas de livro (umas 200 letras cada; " / " força página nova). */
+export function paginasDe(texto: string): string[] {
+  const out: string[] = [];
+  for (const parte of texto.split(/\s+\/\s+/)) {
+    let atual = '';
+    for (const w of parte.split(/\s+/).filter(Boolean)) {
+      if (atual && atual.length + 1 + w.length > 200) {
+        out.push(atual);
+        atual = w;
+      } else atual = atual ? `${atual} ${w}` : w;
+    }
+    if (atual) out.push(atual);
+  }
+  return out.slice(0, 10);
 }
 
 /** id da conquista (sem o "minecraft:") → grupo de fala */

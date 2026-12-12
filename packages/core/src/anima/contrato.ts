@@ -208,13 +208,16 @@ export function obediencia(dividas: readonly Divida[], now: number): number | nu
 
 export type MotivoMulta =
   | 'jogo.dormir' | 'jogo.madrugada' | 'jogo.prova' | 'jogo.maratona' | 'jogo.compromisso'
-  | 'outraIA' | 'agua' | 'sumiu' | 'castigo' | 'treino' | 'capricho' | 'capricho.recusa';
+  | 'outraIA' | 'agua' | 'sumiu' | 'castigo' | 'treino' | 'capricho' | 'capricho.recusa'
+  /** no Minecraft: falhou ou recusou uma exigência dela */
+  | 'mine' | 'mine.recusa';
 
 const MOTIVO_TEXTO: Record<MotivoMulta, string> = {
   'jogo.dormir': 'jogou na hora de dormir', 'jogo.madrugada': 'jogou de madrugada', 'jogo.prova': 'jogou com prova chegando',
   'jogo.maratona': 'maratona de jogo', 'jogo.compromisso': 'jogou com compromisso chegando', outraIA: 'abriu outra IA',
   agua: 'ignorou a água', sumiu: 'sumiu', castigo: 'pediu castigo', treino: 'fugiu do treino',
   capricho: 'ignorou um capricho', 'capricho.recusa': 'recusou um capricho',
+  mine: 'falhou uma exigência no Minecraft', 'mine.recusa': 'recusou uma exigência no Minecraft',
 };
 
 /**
@@ -237,6 +240,8 @@ export function multa(motivo: MotivoMulta, intensidade: number, vezes: number, r
     case 'treino': return m('agachamentos', 30, 10);
     case 'capricho': return m('flexoes', forte ? 20 : 10, 5);
     case 'capricho.recusa': return m('joelhos', 1, 0);
+    case 'mine': return m('flexoes', forte ? 15 : 10, 5);
+    case 'mine.recusa': return m('agachamentos', forte ? 25 : 15, 5);
     case 'castigo': {
       const op: Array<[TipoTributo, number]> = intensidade < 2
         ? [['agachamentos', 10], ['agua', 1], ['prancha', 30]]

@@ -266,6 +266,8 @@ class Anima {
   mineErro = $state('');
   /** até quando as falas dela também vão para o chat do jogo (resposta a quem falou lá) */
   private mineAte = 0;
+  /** quando chegou o último estado do jogo (com o jogo pausado o mod para de mandar) */
+  private mineEstadoEm = 0;
   private mineUltimaFala = 0;
   private mineOff: (() => void) | null = null;
   private marcas: Marcas = { periodo: '', data: '', aniversario: '', pergunta: '', bateria: 0, madrugada: 0, hoje: { dia: '', palavras: 0, notas: 0, quadros: 0 }, ...(load<Partial<Marcas>>(MARKS_KEY) ?? {}) };
@@ -1507,13 +1509,25 @@ class Anima {
     this.estado = r.estado;
     this.salvar();
     for (const m of r.envios) this.enviarMine(m);
-    if (!r.fala) return;
-    const f = r.fala;
-    setTimeout(() => {
-      // a receita já vai com a fala dentro; aqui só mostra no app
-      if (r.noChat) this.mineAte = Math.max(this.mineAte, Date.now() + 1500);
-      this.mostrar(f, this.aberta);
-    }, atraso);
+    // exigência falhada ou recusada: a multa vai para o contrato (se ele estiver ligado), e ela avisa no jogo
+    const multa = r.multa ? dona.multar(r.multa, {}, false) : null;
+    if (r.fala) {
+      const f = r.fala;
+      setTimeout(() => {
+        // a receita já vai com a fala dentro; aqui só mostra no app
+        if (r.noChat) this.mineAte = Math.max(this.mineAte, Date.now() + 1500);
+        this.mostrar(f, this.aberta);
+      }, atraso);
+    }
+    if (multa) {
+      const m = cerebro.falarMine($state.snapshot(this.estado) as AnimaState, ['mine.exige.multa'], this.ctxMine(), { divida: contrato.TRIBUTOS[multa.tipo].texto(multa.qtd), motivo: multa.motivo });
+      this.estado = m.estado;
+      const f = m.fala;
+      if (f) setTimeout(() => {
+        this.mineAte = Math.max(this.mineAte, Date.now() + 1500);
+        this.mostrar(f, this.aberta);
+      }, atraso + 2500);
+    }
   }
 
   private reagirNoMine(ev: cerebro.EventoMine): void {
@@ -1537,9 +1551,14 @@ class Anima {
         // o corpo dela apareceu no mundo
         if (this.mine) this.reagirNoMine({ tipo: 'entrou', mundo: this.mine.mundo, jogador: this.mine.jogador });
         break;
-      case 'estado':
+      case 'estado': {
+        // o jogo ficou pausado: o prazo da exigência para junto
+        const agora = Date.now();
+        if (this.mineEstadoEm && agora - this.mineEstadoEm > 30_000) this.estado = cerebro.adiarExige($state.snapshot(this.estado) as AnimaState, agora - this.mineEstadoEm - 5_000);
+        this.mineEstadoEm = agora;
         if (this.mine) this.mine = { ...this.mine, jogo: m as unknown as cerebro.EstadoMine };
         break;
+      }
       case 'chat':
         this.chatDoMine(str('texto'));
         break;
@@ -1561,8 +1580,11 @@ class Anima {
     const t = texto.trim().slice(0, 400);
     if (!t || !this.mine) return;
     this.mineUltimaFala = Date.now();
-    const p = cerebro.entenderMine(t);
+    const exigindo = !!this.estado.memoria.cerebro.minecraft.exigencia;
+    const p = cerebro.entenderMine(t, { exigindo });
     if (!p) {
+      // qualquer resposta conta: ela só bate em quem a ignora
+      if (exigindo) this.estado = cerebro.ouviuMine($state.snapshot(this.estado) as AnimaState);
       // conversa ou pedido do app: o cérebro de sempre responde, e a resposta volta para o jogo
       this.mineAte = Date.now() + (this.cerebroLocal ? 65_000 : 25_000);
       this.falar(cerebro.limparChat(t) ? t : 'oi', this.aberta);
@@ -1606,6 +1628,16 @@ class Anima {
       }
       this.falarFora(r, problema === 'compromisso');
       return;
+    }
+    // a exigência dela: prazo vencido, silêncio (tapa) ou uma nova (com o jogo rodando, não pausado)
+    if (m.jogo && now - this.mineEstadoEm < 30_000) {
+      const ex = cerebro.tickMine($state.snapshot(this.estado) as AnimaState, this.ctxMine(), m.inicio);
+      if (ex) {
+        this.mineUltimaFala = now;
+        this.pensamento = [`minecraft: exigência`, `fala: ${ex.grupo}`, ...ex.envios.map((e) => `jogo: ${e.t}`)];
+        this.aplicarMine(ex);
+        return;
+      }
     }
     // silêncio no chat por 7–12 min: ela puxa assunto pelo que está vendo
     if (m.jogo && now - this.mineUltimaFala > (7 + Math.random() * 5) * 60_000 && now >= this.estado.memoria.cerebro.quietaAte) {
