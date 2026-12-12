@@ -49,6 +49,8 @@ const CAMERA = 3;
 const DEPTH = .62;
 const LIGHT = (() => { const l = [-.35, .45, 1]; const n = Math.hypot(...l); return l.map(v => v / n) as [number, number, number]; })();
 const SIDE = [[0, 1], [2, 3]] as const;
+/** Morfismos que a pele em volta do rosto acompanha: as quatro expressões e as seis articulações. */
+const SPREAD = [1, 2, 3, 4, 6, 7, 8, 9, 10, 11];
 
 /**
  * Malha com profundidade, UVs registrados por anatomia e regiões (personagem,
@@ -104,9 +106,47 @@ export class FaceGeometry {
       this.rigging[r + 6] = a;
       this.rigging[r + 7] = clamp((x - MECHAS[a]!.x) / span);
     }
+    this.spreadMorphs();
     this.pose(null, new Float32Array(4), new Float32Array(4), new Float32Array(6), [0, 0], false);
     this.computeNormals();
     for (let i = 0; i < this.count; i++) this.restLight[i] = this.lightAt(i);
+  }
+
+  /**
+   * Os pontos da grade fora do oval do rosto (pescoço, papada) não têm landmark e
+   * o rig guarda movimento zero para eles. Com a boca bem aberta o queixo e a
+   * linha da mandíbula descem e passam por cima desses pontos parados: os
+   * triângulos da mandíbula se invertem e o contorno do rosto dobra. Aqui eles
+   * herdam o movimento das articulações dos landmarks vizinhos, sumindo com a
+   * distância, como a pele do pescoço que acompanha o queixo.
+   */
+  private spreadMorphs() {
+    const LANDMARKS = rig.landmarks, REACH = .06;
+    const regions = rig.regions;
+    for (let i = LANDMARKS; i < this.count; i++) {
+      const x = this.base[i * 3]!, y = this.base[i * 3 + 1]!;
+      // Só a metade de baixo: têmporas e cabelo ficam como estão.
+      const skin = regions[i * 4]! * (1 - regions[i * 4 + 1]!) * (1 - regions[i * 4 + 2]!) * smooth(EXPRESSION_SPLIT, EXPRESSION_SPLIT + .06, y);
+      if (skin < .01) continue;
+      let total = 0, nearest = Infinity;
+      const weights: Array<[number, number]> = [];
+      for (let l = 0; l < LANDMARKS; l++) {
+        const d = Math.hypot(this.base[l * 3]! - x, this.base[l * 3 + 1]! - y);
+        nearest = Math.min(nearest, d);
+        if (d >= REACH) continue;
+        const w = (1 - d / REACH) ** 2;
+        weights.push([l, w]); total += w;
+      }
+      if (!total) continue;
+      const keep = skin * (1 - smooth(0, REACH, nearest));
+      for (const f of SPREAD) {
+        const morph = this.morph[f]!;
+        let dx = 0, dy = 0;
+        for (const [l, w] of weights) { dx += morph[l * 2]! * w; dy += morph[l * 2 + 1]! * w; }
+        morph[i * 2] = dx / total * keep;
+        morph[i * 2 + 1] = dy / total * keep;
+      }
+    }
   }
 
   private lightAt(i: number) {

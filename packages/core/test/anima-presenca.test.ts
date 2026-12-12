@@ -126,6 +126,19 @@ describe('presença corporal da Ânima', () => {
     snapshot(actor, 30, 1 / 60, { ...input, falando: true, texto: 'aaaaa' });
     expect(snapshot(actor, 120, 1 / 60).boca.every(x => x < .001)).toBe(true);
   });
+  it('a risada abre o sorriso (E) em vez da mandíbula (A)', () => {
+    // O "A" redondo sobre a arte do sorriso deixa dentes duplicados e o queixo dobrado.
+    const actor = new PresencaAnima(5);
+    actor.reagir('riso');
+    let grin = 0, jaw = 0;
+    for (let i = 0; i < 120; i++) {
+      const f = actor.advance(1 / 30, { ...input, gesto: 'feliz' });
+      grin = Math.max(grin, f.boca[2]); jaw = Math.max(jaw, f.boca[0]);
+    }
+    expect(grin).toBeGreaterThan(.4);
+    expect(jaw).toBeLessThan(.001);
+    expect(snapshot(actor, 60, 1 / 30).boca.every(x => x < .001)).toBe(true);
+  });
   it('termina a frase em vez de repetir a articulação em ciclo', () => {
     const f = snapshot(new PresencaAnima(9), 90, 1 / 60, { ...input, falando: true, texto: 'oi.' });
     expect(f.boca.every(x => x < .001)).toBe(true);

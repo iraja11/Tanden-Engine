@@ -26,7 +26,7 @@ export function atuarReacao(id: PresencaReacao | null, progress: number, side: n
     fase: (!id ? 'repouso' : p < .18 ? 'antecipacao' : p < .74 ? 'atuacao' : 'acomodacao') as PresencaFase,
     yaw: 0, pitch: 0, roll: 0, lean: 0, lidL: 0, lidR: 0, browL: 0, browR: 0,
     smile: 0, pout: 0, joy: 0, affection: 0, sadness: 0, tension: 0,
-    warmth: 0, glow: 0, shoulders: 0, jaw: 0, lock: 0, impulse: 0,
+    warmth: 0, glow: 0, shoulders: 0, jaw: 0, grin: 0, lock: 0, impulse: 0,
   };
   if (!id) return r;
   if (id === 'ironia') {
@@ -59,7 +59,10 @@ export function atuarReacao(id: PresencaReacao | null, progress: number, side: n
     const chuckle = Math.sin(p * Math.PI * 12) * pulse(p, .12, .3, .75);
     r.joy = hold * .85; r.lidL = hold * .43; r.lidR = hold * .36;
     r.shoulders = chuckle * .009; r.pitch = early * .065 + chuckle * .018;
-    r.roll = side * .065 * hold; r.jaw = Math.max(0, chuckle) * .32;
+    // A risada abre o sorriso (dentes à mostra, lábios afastando), não a
+    // mandíbula: o "A" redondo sobre a arte do sorriso deixa dois jogos de dentes
+    // translúcidos e o queixo dobrado a cada sacudida.
+    r.roll = side * .065 * hold; r.grin = Math.max(0, chuckle) * .55;
     r.smile = side * late * .6; r.warmth = hold * .65;
   } else {
     const flinch = pulse(p, 0, .045, .25);

@@ -371,7 +371,7 @@ export class PresencaAnima {
       f.emocaoBoca[i] = clamp(this.muscle(`lips${i}`, this.mouthLag[i]!, 60, 9.5), -.05, 1.1);
     }
     for (let i = 0; i < f.boca.length; i++) {
-      const rest = i === 0 ? act.jaw : i === 3 ? act.pout * .16 : i === 5 && this.action === 'suspirar' ? envelope * .35 : 0;
+      const rest = i === 0 ? act.jaw : i === 2 ? act.grin : i === 3 ? act.pout * .16 : i === 5 && this.action === 'suspirar' ? envelope * .35 : 0;
       const spoken = (syllable && syllable.shape === i ? syllable.stress * (1 - ahead) : 0) + (next && next.shape === i ? next.stress * ahead : 0);
       const target = input.falando && syllable ? (spoken || (syllable.shape < 0 ? rest : 0)) : rest;
       f.boca[i] = clamp(this.muscle(`mouth${i}`, target, 700, 43), 0, 1);
