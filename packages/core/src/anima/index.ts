@@ -8,3 +8,6 @@ export * from './presenca';
 export * as cerebro from './cerebro';
 export * as contrato from './contrato';
 export * as caprichos from './caprichos';
+export * as voz from './voz';
+export * as atividades from './atividades';
+export * as ausencia from './ausencia';

@@ -25,6 +25,7 @@ mod steam;
 #[cfg(desktop)]
 mod trava;
 mod vault;
+mod voz;
 mod watch;
 mod web;
 
@@ -157,6 +158,13 @@ pub fn run() {
             release::release_open_apk,
             ollama::ollama_models,
             ollama::ollama_chat,
+            voz::voz_estado,
+            voz::voz_baixar,
+            voz::voz_cancelar_download,
+            voz::voz_apagar,
+            voz::voz_gerar,
+            voz::voz_parar,
+            voz::voz_soltar,
             #[cfg(desktop)]
             aviso::anima_notificar,
             #[cfg(desktop)]

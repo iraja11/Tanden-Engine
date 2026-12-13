@@ -1,7 +1,7 @@
 import {
   ANIMA_ID_BASE, HUMORES, avisoDoSegredo, botoesDaConversa, comandoSecreto, desfechoCena, escolherCena, frasesDaNota, gestoDoTexto, humorDe,
-  lerEstado, limparSaida, novoEstado, perguntaDoDia, planoDeSaudade, promptDaAnima, qualquer, reagir, responderPergunta,
-  caprichos as K, cerebro, contrato, dayTime, eventPath, falarDe, isEventPath, parseEventNote, safeName,
+  lerEstado, limparSaida, novoEstado, perguntaDoDia, promptDaAnima, qualquer, reagir, responderPergunta,
+  caprichos as K, cerebro, contrato, voz as V, atividades as AT, ausencia as AU, dayTime, eventPath, falarDe, isEventPath, parseEventNote, safeName,
   type AnimaCtx, type AnimaEvent, type AnimaState, type CenaPronta, type ComandoSecreto, type CtxCena, type EfeitoCena, type EventInput, type Fala, type Gesto,
   type Intensidade, type OpcaoFala, type Reacao,
 } from '@tanden/core';
@@ -21,6 +21,7 @@ import { mesa } from '../rpg/mesa.svelte';
 import { saude } from '../saude/saude.svelte';
 import { sorte } from '../sorte/sorte.svelte';
 import { ollama } from '../ollama.svelte';
+import { voz } from './voz.svelte';
 import { desktop } from '../platform';
 import { sound } from '../sound.svelte';
 import { isTauri } from '../storage-tauri';
@@ -60,8 +61,13 @@ export interface AnimaPrefs {
   passeia: boolean;
   /** cenas: cartas, diário, olhos pela tela… (os tons seguem a intensidade) */
   cenas: boolean;
-  /** quem pensa as respostas da conversa: as regras dela ou um modelo local (Ollama) */
-  cerebro: 'regras' | 'ollama';
+  /**
+   * quem pensa as respostas da conversa: as regras dela, um modelo de linguagem
+   * no próprio aparelho (voz: offline, também no celular) ou o Ollama do PC
+   */
+  cerebro: 'regras' | 'voz' | 'ollama';
+  /** o modelo da voz (id de `voz.MODELOS_VOZ`) */
+  vozModelo: string;
   /** prompt de sistema do Ollama, editado nas configurações (null = o padrão); {chaves} viram o estado dela */
   prompt: string | null;
   /** o que ela pode fazer por conta própria */
@@ -95,7 +101,7 @@ const STATE_KEY = 'tanden.anima.estado';
 const MARKS_KEY = 'tanden.anima.marcas';
 const DEFAULTS: AnimaPrefs = {
   visual: 'experimental',
-  acordada: false, intensidade: 2, nome: 'amor', notificar: true, lado: 'dir', altura: 0, escondida: false, passeia: true, cenas: true, cerebro: 'regras', prompt: null,
+  acordada: false, intensidade: 2, nome: 'amor', notificar: true, lado: 'dir', altura: 0, escondida: false, passeia: true, cenas: true, cerebro: 'regras', vozModelo: 'gemma4-e2b-livre', prompt: null,
   poderes: { agenda: true, mundo: true, agua: true, jogos: true, web: false, musica: true, minecraft: true, contrato: true, trava: false, caprichos: true },
   rotina: { acordaAs: '06:00', horasSono: 7.5, diasTrabalho: [1, 2, 3, 4, 5] },
   steamChave: '',
@@ -280,6 +286,8 @@ class Anima {
     this.inicioSessao = Date.now();
     // a rede neural (~6 MB) chega em segundo plano; até lá, o modelo antigo entende sozinho
     void cerebro.prepararRede();
+    // quais modelos da voz já estão no aparelho
+    void voz.atualizar();
     this.agendarEspontanea();
     this.agendarPasseio();
     // o contrato e o tributo (a nota dela não ganha comentário de "criou uma nota")
@@ -525,12 +533,18 @@ class Anima {
     const periodo = `${hoje}:${periodoDe(now)}`;
     const novoPeriodo = this.marcas.periodo !== periodo;
     this.marca({ periodo });
+    // o que ela mandou enquanto você estava fora (o chamado no prazo ou atrasado, o convite)
+    const volta = AU.voltou($state.snapshot(this.estado) as AnimaState, now, this.ctx());
+    this.estado = volta.estado;
+    this.salvar();
     if (DATAS.includes(mmdd) && this.marcas.data !== hoje) {
       this.marca({ data: hoje });
       this.evento({ tipo: 'data', chave: mmdd });
     } else if (marco && this.marcas.aniversario !== hoje) {
       this.marca({ aniversario: hoje });
       this.evento({ tipo: 'aniversario', marco });
+    } else if (volta.fala) {
+      this.mostrar(volta.fala, this.aberta);
     } else if (fora > AUSENCIA_MS && this.cobrarNaChegada(fora)) {
       /* a chegada virou cobrança */
     } else if (fora > AUSENCIA_MS && caprichos.chegou()) {
@@ -617,6 +631,7 @@ class Anima {
     }
     if (now >= this.proximaEspontanea) {
       this.agendarEspontanea();
+      if (this.convidar(now)) return;
       this.evento({ tipo: 'espontanea' });
     }
   }
@@ -1068,8 +1083,12 @@ class Anima {
     const r = cerebro.pensar($state.snapshot(this.estado) as AnimaState, t, this.ctxCerebro());
     this.pensamento = r.traco;
     caprichos.ouviu(r.intencao);
-    // o modelo local só troca o texto da conversa; ordens, decisões e crise são dela
-    if (this.cerebroLocal && !r.acao && !r.decisao && r.intencao !== 'crise' && !r.intencao.startsWith('cmd.')) void this.pensar(r, historia, conversa);
+    // o modelo só troca o texto da conversa; ordens, decisões, crise e memória são dela
+    const anterior = [...historia].reverse().find((m) => m.de === 'ela')?.texto ?? null;
+    this.agendarRecado();
+    if (this.vozPronta && r.atividade) void this.falarAtividade(r, r.atividade, historia, conversa, t, anterior);
+    else if (this.vozPronta && V.vozCabe(r, t, anterior)) void this.falarComVoz(r, historia, conversa, t, anterior);
+    else if (this.cerebroLocal && !r.acao && !r.decisao && r.intencao !== 'crise' && !r.intencao.startsWith('cmd.')) void this.pensar(r, historia, conversa);
     else this.digitar(r, conversa, r.acao, r.acoes);
   }
 
@@ -1175,6 +1194,15 @@ class Anima {
         engine.open(path);
         commands.run('ir.notas');
         return { ok: true };
+      }
+      case 'escreverNota': {
+        const pasta = a.pasta.split('/').map((p) => safeName(p)).filter(Boolean).join('/');
+        const base = `${pasta ? `${pasta}/` : ''}${safeName(a.titulo) || 'Sem título'}`;
+        let path = `${base}.md`;
+        for (let n = 2; engine.vault.has(path); n++) path = `${base} ${n}.md`;
+        this.meus.add(path);
+        engine.writeNote(path, a.texto);
+        return { ok: true, vars: { nota: noteName(path) } };
       }
       case 'apagarNota': {
         const p = this.achar(a.nota);
@@ -1666,6 +1694,153 @@ class Anima {
     this.evento({ tipo: 'agendaCriada', titulo: ev.title, categoria: r.categoria, pessoa: r.pessoa ?? undefined });
   }
 
+  /** O modelo da voz escolhido (com o arquivo ou não). */
+  get modeloVoz(): V.ModeloVoz | null {
+    return V.modeloVoz(this.prefs.vozModelo) ?? V.MODELOS_VOZ[0] ?? null;
+  }
+
+  /** A voz no aparelho está pronta (escolhida e com o modelo baixado)? */
+  get vozPronta(): boolean {
+    return this.prefs.cerebro === 'voz' && voz.tem(this.modeloVoz);
+  }
+
+  private ctxVoz(): V.CtxVoz {
+    return { now: Date.now(), intensidade: this.prefs.intensidade, nome: this.prefs.nome.trim() || 'você', rand: Math.random };
+  }
+
+  private historiaVoz(historia: Mensagem[]): V.EntradaVoz['historia'] {
+    return historia.filter((m) => !m.texto.startsWith('⟨')).map((m) => ({ de: m.de, texto: m.texto }));
+  }
+
+  /** Abre a conversa com a parte fixa já processada (a primeira resposta sai mais rápido). */
+  private aquecerVoz(): void {
+    const m = this.modeloVoz;
+    if (!this.vozPronta || !m) return;
+    voz.aquecer(m, V.aquecimentoDaVoz($state.snapshot(this.estado) as AnimaState, this.ctxVoz(), this.historiaVoz(this.chat.slice(-12))));
+  }
+
+  /**
+   * A voz: o modelo no aparelho reescreve a fala que o cérebro escolheu, ligada
+   * ao que a pessoa disse. Saiu ruim (o núcleo confere), tenta mais uma vez;
+   * falhou de novo ou demorou, vale a fala pronta.
+   */
+  private async falarComVoz(r: cerebro.Pensamento, historia: Mensagem[], conversa: boolean, msg: string, anterior: string | null): Promise<void> {
+    this.estado = r.estado;
+    this.salvar();
+    this.agendarAdiado();
+    this.pensando = true;
+    this.digitando = true;
+    const m = this.modeloVoz!;
+    const hist = this.historiaVoz(historia);
+    const entrada: V.EntradaVoz = { msg, rascunho: r.fala, intencao: r.intencao, confianca: r.confianca, historia: hist };
+    const snap = $state.snapshot(this.estado) as AnimaState;
+    const cv = this.ctxVoz();
+    const ped = V.pedidoDaVoz(snap, cv, entrada);
+    const o = { msg, anterior, contexto: hist.map((h) => h.texto).join(' '), coracao: Math.random() < 0.25, serio: V.assuntoSerio(entrada), tom: V.tomDaVoz(snap, cv), rascunho: r.fala?.texto ?? null };
+    let texto: string | null = null;
+    try {
+      const res = await engine.bus.process('anima', 'ânima pensando', () => voz.gerar(m, ped));
+      texto = V.limparVoz(res.texto, o);
+      if (!texto) texto = V.limparVoz((await voz.gerar(m, { ...ped, temperatura: 0.95, semente: ped.semente + 1 })).texto, o);
+    } catch {
+      texto = null;
+    }
+    this.digitando = false;
+    this.pensando = false;
+    if (texto && r.fala) {
+      this.estado = V.registrarVoz(this.estado, texto);
+      this.salvar();
+      const humor = humorDe(this.estado, Date.now(), this.prefs.intensidade);
+      this.mostrar({ id: `voz#${++this.seq}`, texto, gesto: gestoDoTexto(texto, humor), humor }, conversa);
+    } else if (r.fala) this.mostrar(r.fala, conversa);
+  }
+
+  /**
+   * A voz numa atividade: a reação à sua verdade, a próxima frase da história,
+   * o final (e o título) da história. A parte exata (tabuleiro, pergunta) fica.
+   */
+  private async falarAtividade(r: cerebro.Pensamento, v: AT.VozAtividade, historia: Mensagem[], conversa: boolean, msg: string, anterior: string | null): Promise<void> {
+    this.estado = r.estado;
+    this.salvar();
+    this.pensando = true;
+    this.digitando = true;
+    const m = this.modeloVoz!;
+    const snap = $state.snapshot(this.estado) as AnimaState;
+    const cv = this.ctxVoz();
+    const ped = V.pedidoDaAtividade(snap, cv, v, msg, this.historiaVoz(historia));
+    let texto: string | null = null;
+    let acao = r.acao;
+    try {
+      const res = await engine.bus.process('anima', 'ânima pensando', () => voz.gerar(m, ped, undefined, 30_000));
+      if (v.tipo === 'reacao') {
+        const l = V.limparVoz(res.texto, { msg, anterior, serio: V.assuntoSerio({ intencao: r.intencao, msg, historia: [] }), tom: V.tomDaVoz(snap, cv), rascunho: v.reacao });
+        if (l) texto = `${l} ${v.exato}`;
+      } else if (v.tipo === 'historia') {
+        const l = V.limparHistoria(res.texto, v.contexto);
+        if (l) {
+          texto = [l, v.exato].filter(Boolean).join('\n');
+          this.estado = AT.registrarFraseDela(this.estado, l, Date.now());
+        }
+      } else if (acao?.tipo === 'escreverNota' && r.fala) {
+        const l = V.limparFinal(res.texto, v.contexto);
+        if (l) {
+          const antigo = acao.titulo.charAt(0).toLocaleLowerCase('pt-BR') + acao.titulo.slice(1);
+          const novo = AT.finalDaVoz(acao, v.reacao, l.final, l.titulo);
+          acao = { ...acao, ...novo };
+          texto = r.fala.texto.replace(v.reacao, l.final).replace(`"${antigo}"`, `"${l.titulo ?? antigo}"`);
+        }
+      }
+    } catch {
+      texto = null;
+    }
+    this.digitando = false;
+    this.pensando = false;
+    this.salvar();
+    if (r.fala) this.mostrar(texto ? { ...r.fala, id: `voz#${++this.seq}`, texto } : r.fala, conversa);
+    if (acao) void this.executarAcao(acao, false);
+  }
+
+  private recadoTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** Um minuto e pouco depois da última mensagem, a voz escreve o recado que vai puxar o assunto com o app fechado. */
+  private agendarRecado(): void {
+    clearTimeout(this.recadoTimer);
+    if (this.vozPronta) this.recadoTimer = setTimeout(() => void this.escreverRecado(), 75_000);
+  }
+
+  private async escreverRecado(): Promise<void> {
+    const m = this.modeloVoz;
+    const s = $state.snapshot(this.estado) as AnimaState;
+    const now = Date.now();
+    // sem assunto de verdade, o modelo inventa ("e o filme?"): aí vale o recado do cofre
+    if (!this.vozPronta || !m || voz.ocupada || this.pensando || !AU.assuntoParaPuxar(s, now) || AT.atividadeAtual(s, now)) return;
+    const hist = this.historiaVoz(this.chat.slice(-12));
+    try {
+      const res = await voz.gerar(m, V.pedidoDoRecado(s, this.ctxVoz(), hist), undefined, 30_000);
+      const t = V.limparVoz(res.texto, { msg: '', anterior: hist.filter((h) => h.de === 'ela').at(-1)?.texto ?? null });
+      if (t) {
+        this.estado = AU.guardarRecado(this.estado, t, Date.now());
+        this.salvar();
+      }
+    } catch {
+      /* sem recado: vale o do cofre */
+    }
+  }
+
+  /** Ela chama para uma atividade (de vez em quando, no lugar de uma fala solta). */
+  private convidar(now: number): boolean {
+    const h = new Date(now).getHours();
+    const s = $state.snapshot(this.estado) as AnimaState;
+    if (h < 10 || h >= 24 || this.balao || this.cena || AT.atividadeAtual(s, now)) return false;
+    if (now - s.memoria.cerebro.atividades.convidouEm < 3 * 3_600_000 || Math.random() > 0.3) return false;
+    const c = AT.convite(s, this.ctx());
+    if (!c) return false;
+    this.estado = c.estado;
+    this.salvar();
+    this.mostrar(c.fala, this.aberta);
+    return true;
+  }
+
   /** O modelo local está pronto para pensar por ela? */
   get cerebroLocal(): boolean {
     return this.prefs.cerebro === 'ollama' && isTauri() && !!ollama.model;
@@ -1759,7 +1934,7 @@ class Anima {
     if (this.mine && Date.now() < this.mineAte) this.dizerNoMine(f);
     // os botões de uma pergunta dela (capricho, cobrança) também aparecem na conversa; as respostas
     // rápidas genéricas (rótulo = resposta) e as escolhas de cena ficam só no balão
-    const respostas = f.opcoes?.filter((o) => o.resposta && o.resposta !== o.rotulo && !o.cena);
+    const respostas = f.opcoes?.filter((o) => o.resposta && (o.resposta !== o.rotulo || o.jogo) && !o.cena);
     this.empurrar({ de: 'ela', texto: f.texto, gesto: f.gesto, ...(respostas?.length ? { opcoes: respostas } : {}) });
     this.gesto = f.gesto;
     if ((f.gesto === 'glitch' || f.gesto === 'raiva') && this.prefs.intensidade === 3) this.susto++;
@@ -1784,6 +1959,7 @@ class Anima {
     this.aberta = true;
     this.balao = null;
     if (!this.chat.length) this.evento({ tipo: 'toque' });
+    this.aquecerVoz();
   }
 
   fechar(): void {
@@ -1862,15 +2038,22 @@ class Anima {
     }
   }
 
-  /** Ao sair do app: deixa as mensagens de saudade com o agendador. */
+  /**
+   * Ao sair do app: deixa com o agendador o que ela vai mandar (saudades, o
+   * assunto de agora há pouco, um convite, o chamado com prazo e a cobrança,
+   * um pensamento, bom dia). O plano fica guardado para a volta saber o que chegou.
+   */
   private async agendarSaudade(): Promise<void> {
     if (!this.prefs.notificar || !this.prefs.acordada) return;
-    const plano = planoDeSaudade($state.snapshot(this.estado) as AnimaState, Date.now(), { ...this.ctx(), silencio: false });
+    const now = Date.now();
+    const plano = AU.planoDeAusencia($state.snapshot(this.estado) as AnimaState, now, { ...this.ctx(), silencio: false });
+    this.estado = AU.registrarPlano(this.estado, plano, now);
+    this.salvar();
     if (android) {
       try {
         if (!(await notif.isPermissionGranted())) return;
         for (const s of plano) {
-          notif.sendNotification({ id: s.id, title: s.titulo, body: s.corpo, channelId: CHANNEL, autoCancel: true, schedule: notif.Schedule.at(new Date(s.at), false, true) });
+          notif.sendNotification({ id: s.id, title: s.titulo, body: s.corpo, channelId: CHANNEL, autoCancel: true, largeBody: s.corpo, schedule: notif.Schedule.at(new Date(s.at), false, true) });
         }
         // e o capricho que ela não sabe se você fez: a cobrança chega com o app fechado
         for (const [i, x] of caprichos.plano(Date.now()).entries()) {
@@ -1885,14 +2068,15 @@ class Anima {
       return;
     }
     // computador (na bandeja) e web (aba aberta): o próprio app avisa na hora
-    for (const s of plano) this.timersSaudade.push(setTimeout(() => this.notificar(s.titulo, s.corpo, s.id, 'triste', 'saudade'), s.at - Date.now()));
+    const gesto: Record<AU.TipoRecado, Gesto> = { saudade: 'triste', assunto: 'olhar', convite: 'feliz', chamado: 'olhar', cobrou: 'raiva', pensamento: 'calma', bomdia: 'feliz' };
+    for (const s of plano) this.timersSaudade.push(setTimeout(() => this.notificar(s.titulo, s.corpo, s.id, gesto[s.tipo], s.tipo === 'saudade' ? 'saudade' : 'fala'), s.at - Date.now()));
   }
 
   private async cancelarSaudade(): Promise<void> {
     for (const t of this.timersSaudade.splice(0)) clearTimeout(t);
     if (!android) return;
     try {
-      await notif.cancel([...Array.from({ length: 6 }, (_, i) => ANIMA_ID_BASE + i), ...Array.from({ length: 3 }, (_, i) => ANIMA_ID_BASE + 20 + i)]);
+      await notif.cancel(AU.idsAusencia());
     } catch {
       /* nada agendado */
     }

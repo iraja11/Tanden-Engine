@@ -1,0 +1,13 @@
+# A voz da Ânima (llama.cpp) herda as instruções da CPU daqui.
+#
+# PC (x86-64): AVX2/FMA/F16C, de 2013 em diante; sem isso o modelo fica 3 a 4x mais lento.
+[target.x86_64-unknown-linux-gnu]
+rustflags = ["-C", "target-feature=+avx2,+fma,+f16c,+bmi2"]
+
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+avx2,+fma,+f16c,+bmi2"]
+
+[env]
+# Celular (ARM64): produto escalar int8 e meia precisão, de 2017 em diante (Cortex-A55/A75+).
+# O Q4_0 roda várias vezes mais rápido com eles. Só o llama.cpp do Android lê isto.
+GGML_CPU_ARM_ARCH = "armv8.2-a+dotprod+fp16"

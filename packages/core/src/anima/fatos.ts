@@ -36,6 +36,8 @@ export interface Fatos {
   humores: Array<{ dia: string; como: 'triste' | 'feliz' | 'cansaco' | 'mau' }>;
   /** frases que a pessoa disse e ela guardou para repetir um dia */
   frases: Array<{ t: string; at: number }>;
+  /** como a pessoa fala de si: "tô cansado" conta para m, "tô cansada" para f (ver `generoDe`) */
+  genero: { m: number; f: number };
 }
 
 /** O que acabou de aprender, para ela comentar. */
@@ -52,6 +54,7 @@ export interface Aprendido {
 export const novosFatos = (): Fatos => ({
   nome: null, idade: null, cidade: null, trabalho: null, aniversario: null,
   gosta: [], odeia: [], medos: [], sonhos: [], pessoas: [], bichos: [], humores: [], frases: [],
+  genero: { m: 0, f: 0 },
 });
 
 const LIMITE = { lista: 16, pessoas: 20, frases: 30, humores: 10 };
@@ -98,7 +101,47 @@ export function lerFatos(raw: unknown): Fatos {
     nome: str(r.nome, 24), idade, cidade: str(r.cidade), trabalho: str(r.trabalho), aniversario: aniv,
     gosta: strs(r.gosta, LIMITE.lista), odeia: strs(r.odeia, LIMITE.lista), medos: strs(r.medos, 8), sonhos: strs(r.sonhos, 8),
     pessoas, bichos, humores, frases,
+    genero: lerGenero(r.genero),
   };
+}
+
+const lerGenero = (v: unknown): Fatos['genero'] => {
+  const g = v as { m?: unknown; f?: unknown } | null;
+  const n = (x: unknown) => (typeof x === 'number' && x >= 0 && x < 1e6 ? Math.floor(x) : 0);
+  return { m: n(g?.m), f: n(g?.f) };
+};
+
+// ------------------------------------------------------------------ gênero
+
+/** adjetivos que a pessoa usa para falar de si e que mudam no masculino/feminino (o radical) */
+const ADJ_GENERO = [
+  'cansad', 'sozinh', 'preocupad', 'animad', 'nervos', 'ansios', 'chatead', 'estressad', 'acordad', 'apaixonad',
+  'ocupad', 'atrasad', 'perdid', 'assustad', 'empolgad', 'entediad', 'irritad', 'arrasad', 'magoad', 'quebrad',
+  'mort', 'exaust', 'lind', 'bonit', 'gord', 'magr', 'doid', 'louc', 'obcecad', 'viciad', 'ferrad', 'lascad', 'chei',
+  'deitad', 'deprimid', 'frustrad', 'machucad', 'resfriad', 'gripad', 'orgulhos', 'envergonhad', 'enjoad',
+  'atrapalhad', 'curios', 'confus', 'calad', 'bebad', 'pront', 'acabad', 'sossegad', 'tranquil',
+].join('|');
+/** "tô (muito) cansado", "fiquei preocupada", "sou ansioso", "eu tava sozinha" (a pessoa falando dela mesma) */
+const DE_SI = new RegExp(
+  String.raw`(?:^|[.,!?;]\s*|\beu\s+)(?:to|tou|estou|fiquei|fico|sou|ando|continuo|me sinto|me sentindo|me senti|virei|tava|estava)\s+(?:(?:muito|mt|mto|tao|meio|mo|super|bem|todo|toda|um pouco|mais|menos|ja|tipo)\s+){0,2}(?:${ADJ_GENERO})([oa])\b`,
+  'g',
+);
+
+/** Um voto por mensagem: a pessoa se descreveu no masculino ou no feminino? */
+export function votoDeGenero(msg: string): 'm' | 'f' | null {
+  const dob = dobra(msg.normalize('NFC')).replace(/\s+/g, ' ');
+  let m = 0, f = 0;
+  for (const x of dob.matchAll(DE_SI)) (x[1] === 'o' ? m++ : f++);
+  const ob = /\bobrigad([oa])\b/.exec(dob);
+  if (ob) (ob[1] === 'o' ? m++ : f++);
+  return m > f ? 'm' : f > m ? 'f' : null;
+}
+
+/** Como falar com a pessoa: só decide com uma maioria clara (dois terços dos votos). */
+export function generoDe(f: Fatos): 'm' | 'f' | null {
+  const { m, f: fe } = f.genero;
+  if (m + fe === 0) return null;
+  return m * 3 >= (m + fe) * 2 ? 'm' : fe * 3 >= (m + fe) * 2 ? 'f' : null;
 }
 
 // ------------------------------------------------------------------ aprender
@@ -162,6 +205,10 @@ export function aprender(fatos: Fatos, msg: string, now: number): { fatos: Fatos
   let f = fatos;
   let novo: Aprendido | null = null;
   const achou = (a: Aprendido) => { if (!novo || (novo.repetido && !a.repetido)) novo = a; };
+
+  // como a pessoa fala de si (sem comentar: só para falar com ela do jeito certo)
+  const voto = votoDeGenero(txt);
+  if (voto) f = { ...f, genero: { ...f.genero, [voto]: f.genero[voto] + 1 } };
 
   // nome de verdade
   let m = /\b(?:me chamo|meu nome (?:e|eh)|pode me chamar de|todo mundo me chama de)\s+([\p{L}]{2,20})/u.exec(dob);

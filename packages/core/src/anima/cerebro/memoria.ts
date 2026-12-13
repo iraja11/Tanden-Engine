@@ -13,6 +13,8 @@ import { lerFaculdade, novaFaculdade, type Faculdade } from './faculdade';
 import type { Pedido } from './comandos';
 import type { Desfecho, Fator } from './vontade';
 import { lerExige, type ExigeAtiva } from './mine-exige';
+import { lerAtividades, novasAtividades, type MemoriaAtividades } from '../atividades';
+import { lerAusencia, novaAusencia, type MemoriaAusencia } from '../ausencia';
 
 export type Campo = 'nota' | 'titulo' | 'texto' | 'quando' | 'busca' | 'tela' | 'evento' | 'duracao';
 export type Condicao = 'porfavor' | 'teamo' | 'carinho' | 'contar' | 'elogio';
@@ -110,6 +112,10 @@ export interface MemoriaCerebro {
   exige: { treinoEm: number; dia: string; treino: number; estudo: number };
   /** a faculdade: grade do semestre, notas e presença (faculdade.ts) */
   faculdade: Faculdade;
+  /** as atividades juntos: a aberta, o placar, as histórias (atividades.ts) */
+  atividades: MemoriaAtividades;
+  /** a vida dela com o app fechado: o que ela mandou e o que exigiu (ausencia.ts) */
+  ausencia: MemoriaAusencia;
 }
 
 export const novaMusica = (): MemoriaCerebro['musica'] => ({ dia: '', faixas: {}, artistas: {} });
@@ -122,6 +128,7 @@ export const novaMemoriaCerebro = (): MemoriaCerebro => ({
   consciencia: 0, vinculo: 0, pendente: null, ultimoPedido: null, ultimaNota: null, ultimaDecisao: null, ultimaAcao: null, pedidos: [], social: [],
   carinhoEm: 0, declaracaoEm: 0, criseEm: 0, eventosDela: [], escritos: [], estudos: [], quietaAte: 0, capitulo: 0, diaVisto: '', jogos: {}, web: { dia: '', minutos: {} },
   musica: novaMusica(), minecraft: novoMinecraft(), dialogo: [], exige: { treinoEm: 0, dia: '', treino: 0, estudo: 0 }, faculdade: novaFaculdade(),
+  atividades: novasAtividades(), ausencia: novaAusencia(),
 });
 
 const num = (v: unknown, d: number, lo = -Infinity, hi = Infinity) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d);
@@ -192,6 +199,8 @@ export function lerMemoriaCerebro(raw: unknown): MemoriaCerebro {
       ? { treinoEm: num(r.exige.treinoEm, 0, 0), dia: typeof r.exige.dia === 'string' ? r.exige.dia : '', treino: num(r.exige.treino, 0, 0), estudo: num(r.exige.estudo, 0, 0) }
       : b.exige,
     faculdade: lerFaculdade(r.faculdade),
+    atividades: lerAtividades(r.atividades),
+    ausencia: lerAusencia(r.ausencia),
   };
 }
 

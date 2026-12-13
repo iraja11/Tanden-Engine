@@ -4,12 +4,13 @@
   import SnippetsPane from './settings/SnippetsPane.svelte';
   import { CATEGORIES, PACKS, sound, type Pack } from './sound.svelte';
   import { pop, vanish } from './motion';
-  import { CHAVES_DO_PROMPT, INTENSIDADES, PROMPT_PADRAO } from '@tanden/core';
+  import { CHAVES_DO_PROMPT, INTENSIDADES, PROMPT_PADRAO, voz as voz_ } from '@tanden/core';
   import { anima } from './anima/anima.svelte';
   import { dona } from './anima/dona.svelte';
   import { caprichos } from './anima/caprichos.svelte';
   import { desktop } from './platform';
   import { ollama } from './ollama.svelte';
+  import { voz } from './anima/voz.svelte';
 
   // Aparência e sons. Tudo vale na hora e fica salvo neste aparelho.
   type Tab = 'aparencia' | 'atalhos' | 'snippets';
@@ -499,9 +500,36 @@
         <span class="lbl">Cérebro</span>
         <div class="seg">
           <button class:on={anima.prefs.cerebro === 'regras'} title="Regras e memória dela: responde na hora, offline, no celular" onclick={() => pick(() => anima.set({ cerebro: 'regras' }))}>Dela</button>
+          {#if voz.disponivel}<button class:on={anima.prefs.cerebro === 'voz'} title="Um modelo de linguagem roda no próprio aparelho (offline, também no celular) e dá voz ao que ela pensa" onclick={() => pick(() => { anima.set({ cerebro: 'voz' }); void voz.atualizar(); })}>No aparelho</button>{/if}
           <button class:on={anima.prefs.cerebro === 'ollama'} title="Um modelo local (Ollama) pensa por ela, com a memória e o humor dela" onclick={() => pick(() => anima.set({ cerebro: 'ollama' }))}>Ollama</button>
         </div>
       </div>
+      {#if anima.prefs.cerebro === 'voz'}
+        <p class="hint">O cérebro dela continua decidindo tudo (o que entendeu, ordens, memória, crise); o modelo, rodando no próprio aparelho e sem internet, só dá voz à resposta, ligada ao que você disse. Se ele demorar ou sair estranho, ela responde do jeito dela.</p>
+        <div class="voz-modelos">
+          {#each voz_.MODELOS_VOZ as m (m.id)}
+            {@const tem = voz.tem(m)}
+            {@const este = anima.prefs.vozModelo === m.id}
+            <div class="voz-modelo" class:on={este && tem}>
+              <label class="voz-nome">
+                <input type="radio" name="voz-modelo" checked={este} onchange={() => anima.set({ vozModelo: m.id })} />
+                <span><b>{m.nome}</b> · {(m.bytes / 1e9).toFixed(1).replace('.', ',')} GB<br /><small>{m.sobre}</small></span>
+              </label>
+              {#if voz.baixando === m.id && voz.progresso}
+                <div class="voz-barra"><i style:width="{Math.round((voz.progresso.feito / Math.max(1, voz.progresso.total)) * 100)}%"></i></div>
+                <span class="voz-acao"><small>{voz.progresso.fase === 'conferindo' ? 'conferindo…' : `${Math.round((voz.progresso.feito / Math.max(1, voz.progresso.total)) * 100)}%`}</small> <button class="small" onclick={() => voz.cancelar()}>Parar</button></span>
+              {:else if tem}
+                <span class="voz-acao"><small>no aparelho</small> <button class="small" onclick={() => { if (confirm(`Apagar ${m.nome} deste aparelho? (${(m.bytes / 1e9).toFixed(1).replace('.', ',')} GB)`)) void voz.apagar(m); }}>Apagar</button></span>
+              {:else}
+                <span class="voz-acao"><button class="small" disabled={!!voz.baixando} onclick={() => { anima.set({ vozModelo: m.id }); void voz.baixar(m); }}>{voz.parcial?.arquivo === m.arquivo ? 'Continuar download' : 'Baixar'}</button></span>
+              {/if}
+            </div>
+          {/each}
+        </div>
+        {#if voz.erro}<p class="hint warn">{voz.erro}</p>{/if}
+        {#if !anima.vozPronta && !voz.baixando}<p class="hint">Baixe pelo Wi-Fi: são alguns gigabytes, uma vez só. Precisa de um aparelho com uns 6 GB de memória. Até lá, ela responde do jeito dela.</p>{/if}
+        {#if voz.ultima}<p class="hint">Última resposta: {(voz.ultima.msPrompt / 1000).toFixed(1).replace('.', ',')} s lendo ({voz.ultima.reaproveitados} de {voz.ultima.tokensPrompt} tokens já estavam prontos) + {(voz.ultima.msGerar / 1000).toFixed(1).replace('.', ',')} s escrevendo{voz.ultima.msCarregar ? ` · ${(voz.ultima.msCarregar / 1000).toFixed(1).replace('.', ',')} s para acordar o modelo` : ''}.</p>{/if}
+      {/if}
       {#if anima.prefs.cerebro === 'ollama'}
         <p class="hint">{anima.cerebroLocal ? `Pensando com ${ollama.model}. Ela continua aprendendo e lembrando sozinha; se o modelo falhar, ela responde do jeito dela.` : 'Escolha um modelo do Ollama no painel de IA (só no app instalado). Até lá, ela responde do jeito dela.'}</p>
         <div class="row top">
@@ -547,6 +575,16 @@
 </div>
 
 <style>
+  .voz-modelos { display: grid; gap: 8px; }
+  .voz-modelo { display: grid; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
+  .voz-modelo.on { border-color: var(--ember); }
+  .voz-nome { display: flex; gap: 8px; align-items: flex-start; font-size: 12.5px; line-height: 1.35; }
+  .voz-nome small { color: var(--muted); }
+  .voz-acao { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
+  .voz-acao small { color: var(--muted); }
+  .voz-barra { height: 4px; border-radius: 4px; background: var(--line); overflow: hidden; }
+  .voz-barra i { display: block; height: 100%; background: var(--ember); transition: width .4s; }
+  .hint.warn { color: var(--ember); }
   .panel { position: absolute; left: 88px; bottom: 40px; z-index: 20; width: min(440px, calc(100vw - 24px)); max-height: calc(100% - 60px);
     overflow-y: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px 12px;
     box-shadow: 0 24px 60px -20px var(--shadow), 0 0 0 1px var(--ember-glow); display: grid; gap: 16px; transform-origin: bottom left; }

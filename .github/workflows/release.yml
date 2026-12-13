@@ -165,6 +165,8 @@ jobs:
           TANDEN_GOOGLE_ANDROID_CLIENT_ID: ${{ secrets.TANDEN_GOOGLE_ANDROID_CLIENT_ID }}
         run: |
           export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          # o llama.cpp (voz da Ânima no aparelho) compila com o mesmo NDK e o mesmo minSdk do app
+          export ANDROID_NDK="$ANDROID_NDK_LATEST_HOME" ANDROID_NDK_ROOT="$ANDROID_NDK_LATEST_HOME" ANDROID_API_LEVEL=24
           pnpm tauri android build --ci --apk --target aarch64 --config src-tauri/tauri.ci.conf.json
 
       - if: steps.key.outputs.ok == 'true'
