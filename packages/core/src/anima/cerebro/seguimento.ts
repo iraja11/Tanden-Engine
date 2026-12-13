@@ -78,13 +78,21 @@ const REACAO: Array<[string, RegExp]> = [
   ['vai', /^(entao )?(eu )?(vou|vo|irei|quero) (ver|assistir|ler|ouvir|jogar|testar|tentar|provar|procurar|conhecer)( (esse|essa|isso|ele|ela|entao|depois|hoje|amanha|sim|um dia|qualquer dia|ai))*$/],
   ['positiva', /^(que|q) (legal|massa|bom|otimo|show|daora|top|incrivel|lindo|linda|fofo|fofa|bonito|interessante|maneiro|irado|perfeito|demais|maravilha|chique|foda)( (demais|mesmo|hein|ne))?$|^(legal|massa|show|top|daora|adorei|amei|gostei|demais|irado|maneiro|perfeito|incrivel|interessante|foda|brabo|braba)( (demais|mesmo|hein|ne))?$/],
   ['vago', /^(sei la|sl|nao sei|n sei|sei nao|nem sei|tanto faz|qualquer coisa|qualquer um|sei la mano|sei la cara)$/],
-  ['negativa', /^(que|q) (chato|droga|saco|estranho|bizarro|esquisito|nojo|medo)( (mesmo|hein|ne))?$|^(credo|eca|bizarro|estranho|esquisito|sinistro)$/],
+  ['negativa', /^(que|q) (chato|droga|saco|estranho|bizarro|esquisito|nojo|medo)( (mesmo|hein|ne))?$|^(credo|eca|bizarro|estranho|esquisito|sinistro)$|^(essa|essa ai|essa piada|ela|isso) (foi|e|eh|ta|tava) (muito |mo |bem )?(ruim|horrivel|pessima|sem graca|fraca|triste)( (demais|hein|ne|mesmo|pra caramba))?$|^(sem graca|que piada ruim|pessima|horrivel|mo fraca|piada ruim)$/],
+  ['positiva', /^(essa|essa ai|essa piada|ela) (foi|e|eh|ta) (muito |mo |bem )?(boa|otima|engracada|top|demais|braba)( (demais|hein|ne|mesmo))?$|^(boa|boa essa|kk+ boa|boa kk+)$/],
 ];
+
+/** "e o meu?" logo depois de ela dizer o favorito dela: o da pessoa, no mesmo tema. */
+const FAVORITO_MEU = /^e (o|a|os|as) (meu|minha|meus|minhas)( (favorit[oa]s?|preferid[oa]s?))?\??$|^e (o|a) que eu (gosto|curto|prefiro)\??$|^(voce|vc) sabe (o|a|qual e o|qual e a|qual o|qual a) (meu|minha)\??$/;
+
+const NOME_TEMA: Record<string, string> = { musica: 'música', genero: 'gênero', estacao: 'estação' };
 
 /** "qual o seu favorito?" sem dizer de quê: o tema vem da conversa. */
 const FAVORITO_VAGO = /\b(qual|quais|e) (e |eh |sao )?(o |a |os |as )?(seu|sua|teu|tua|seus|suas) (favorit[oa]s?|preferid[oa]s?)\b|\b(voce|vc|ce) tem (algum|alguma|um|uma) (favorit|preferid)|\bqual (voce|vc|ce) (mais gosta|prefere|curte mais|ama mais)\b|^e (o|a) (seu|sua) (favorit[oa]|preferid[oa])?\??$/;
 
 /** Intenções depois das quais uma resposta de uma palavra é continuação ("pizza" → "calabresa"). */
+const CURTO_RUIM = new Set(['cansaco', 'mau', 'triste', 'desabafo']);
+const CURTO_BOM = new Set(['feliz', 'conquistei', 'comofoi', 'estoubem']);
 const CONTINUA_CURTO = new Set(['fome', 'trabalho', 'treino', 'tedio', 'musica', 'jogar', 'cansaco', 'feliz', 'conquistei', 'mau', 'triste', 'desabafo', 'comofoi', 'estoubem']);
 
 const tok = (t: Texto) => t.tokens.join(' ');
@@ -102,8 +110,10 @@ export function seguimento(s: AnimaState, t: Texto, msg: string, rotulo: string,
   // 1. corrigir a memória: "não sei quem é dance", "eu nunca disse isso", "não" a "ainda gosta de X?"
   const citadosDela = (ela?.ditos ?? []).map(fatoDoDito).filter((x): x is FatoCitado => !!x);
   const citadosAgora = fatosCitados(fatos, msg);
-  const forte = rotulo === 'corrige' || NEGA_FORTE.test(frase);
-  const nega = forte || NEGA.test(frase);
+  // pergunta com "não" no meio ("você não lembra que eu gosto de café?") lembra, não corrige; só com a rede bem certa
+  const perguntou = /\?\s*$/.test(msg.trim());
+  const forte = (rotulo === 'corrige' && (!perguntou || conf >= 0.6)) || NEGA_FORTE.test(frase);
+  const nega = forte || (NEGA.test(frase) && !perguntou);
   if (nega && (forte || rotulo === 'nao' || rotulo === 'esclarecer' || rotulo === 'eco' || rotulo === 'fato' || conf < 0.7)) {
     // o alvo: o fato que ela citou e a pessoa repetiu; senão o que ela citou; senão o que a pessoa citou
     const alvo = citadosDela.find((c) => citadosAgora.some((x) => x.valor === c.valor)) ?? (citadosDela.length && rotulo !== 'fato' ? citadosDela[0] : null)
@@ -125,6 +135,12 @@ export function seguimento(s: AnimaState, t: Texto, msg: string, rotulo: string,
     if (tema) return { tipo: 'favorito', grupos: [`dela.${tema}`], vars: {}, intencao: 'sobre_ela', traco: `favorito sem tema: o da conversa é ${tema}` };
   }
 
+  // 1c. "e o meu?" depois de ela contar o favorito dela (dela.filme): ela não chuta, pergunta
+  const favDela = ela?.ditos?.map((d) => /^dela\.([a-z]+)$/.exec(d.g)?.[1]).find((x) => !!x);
+  if (favDela && FAVORITO_MEU.test(frase)) {
+    return { tipo: 'favorito', grupos: [`favorito.seu.${favDela}`, 'favorito.seu'], vars: { tema: NOME_TEMA[favDela] ?? favDela }, intencao: 'perguntame', traco: `e o seu? o favorito da pessoa em ${favDela}` };
+  }
+
   if (!ela) {
     // sem fala dela recente, "e você?" ainda pode responder à mensagem anterior da pessoa
     return etu(rotulo, frase, mc, now) ?? curto(t, frase, rotulo, conf, mc, now);
@@ -144,7 +160,11 @@ export function seguimento(s: AnimaState, t: Texto, msg: string, rotulo: string,
   }
 
   // 3. resposta à pergunta dela (as perguntas de curiosidade, segue.*, o motor já resolve)
-  if (ultimo?.q && !ultimo.g.startsWith('segue.') && !ultimo.g.startsWith('ordem.') && (rotulo === 'sim' || rotulo === 'nao' || rotulo === 'concorda' || (rotulo === 'eco' && /^(sim|s|nao|n|claro|aham|uhum|nem)\b/.test(frase)))) {
+  // pergunta de volta ("você não lembra que eu gosto de café?") não é sim nem não
+  const devolvePergunta = /\?\s*$/.test(msg.trim()) && t.tokens.length > 2;
+  if (ultimo?.q && !devolvePergunta && !ultimo.g.startsWith('segue.') && !ultimo.g.startsWith('ordem.') && (rotulo === 'sim' || rotulo === 'nao' || rotulo === 'concorda' || (rotulo === 'eco' && /^(sim|s|nao|n|claro|aham|uhum|nem)\b/.test(frase))
+    // "sim" sozinho à pergunta dela é resposta, nunca um assunto (a rede, lendo a fala dela, às vezes acha um)
+    || (rotulo.startsWith('papo.') && /^(sim|s|nao|n|claro|aham|uhum|nem|com certeza|claro que sim|claro que nao)$/.test(frase)))) {
     // a primeira palavra manda ("sim, não vivo sem" é sim); sem ela, o classificador
     const sim = /^(sim|s|claro|aham|uhum|com certeza|ainda|demais|muito)\b/.test(frase) ? true : /^(nao|n|nem|nunca|jamais)\b/.test(frase) ? false : rotulo !== 'nao';
     const lado = sim ? 'sim' : 'nao';
@@ -193,8 +213,12 @@ function curto(t: Texto, frase: string, rotulo: string, conf: number, mc: AnimaS
   if (/^(sim|s|nao|n|ok|blz|ta|hm+|kk+|oi|e|eu|voce|vc|nada|sei la|nao sei|n sei|tanto faz|qualquer|qualquer um|qualquer coisa|nenhum|nenhuma)$/.test(frase)) return null;
   const antes = mensagemAnterior(mc, now, 4 * 60_000);
   if (!antes?.i || !CONTINUA_CURTO.has(antes.i)) return null;
-  const coisa = t.original.trim().replace(/[.!]+$/, '');
-  return { tipo: 'curto', grupos: [`curto.${antes.i}`, 'curto'], vars: { coisa }, intencao: antes.i, traco: `resposta curta: continua "${antes.i}" ("${antes.t.slice(0, 40)}")` };
+  let coisa = t.original.trim().replace(/[.!]+$/, '');
+  // "de calabresa" depois de "pizza": a coisa é "pizza de calabresa"
+  if (/^(de|da|do|com|sem)\s/i.test(coisa) && antes.t.trim().split(/\s+/).length <= 3) coisa = `${antes.t.trim().replace(/[.!?]+$/, '')} ${coisa}`;
+  // "nada demais" depois de "to triste" não é escolha: o genérico de escolha ("não é a escolha que eu faria") só para pedido de escolha
+  const tom = CURTO_RUIM.has(antes.i) ? 'curto.ruim' : CURTO_BOM.has(antes.i) ? 'curto.bom' : 'curto';
+  return { tipo: 'curto', grupos: [`curto.${antes.i}`, tom], vars: { coisa }, intencao: antes.i, traco: `resposta curta: continua "${antes.i}" ("${antes.t.slice(0, 40)}")` };
 }
 
 /** "e você?": a versão dela do que a pessoa acabou de dizer. */

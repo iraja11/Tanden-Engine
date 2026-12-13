@@ -31,8 +31,9 @@ import { cobrar, multa, obediencia, reincidencia, resumoDividas, TRIBUTOS, type 
 import { abertos, alvo, aplicar, comoProva, devocao, guardaDe, lotado, minimoDe, novoCapricho, placar, prazoTexto, resumoCaprichos, type Capricho, type OpCapricho, type Sinais } from '../caprichos';
 import { aulasDoDia, aulasNaAgenda, faixaDaNota, fimDoSemestre, gradeEmTexto, juntarGrade, lerGrade, lerNota, lerPresenca, lerSeFaz, notaEmTexto, perguntaAulas, semestreVencido, type Faculdade } from './faculdade';
 import { converter, datas } from './capacidades';
-import { ordemSemPedido, pede, perguntaDeSaber, soMarcador, temAncora } from './leitura';
-import { assuntoRecente, mensagemAnterior, reintitular, registrarMensagem, ultimoDela } from './dialogo';
+import { antesDoCerebro, atividadeAtual, cardapio, type Jogada, type VozAtividade } from '../atividades';
+import { ordemSemPedido, outraPerguntaDeSaber, pede, perguntaDeSaber, soMarcador, temAncora } from './leitura';
+import { assuntoRecente, mensagemAnterior, quandoFoi, reintitular, registrarMensagem, ultimaMinha, ultimoDela } from './dialogo';
 import { fatoDoDito, seguimento } from './seguimento';
 import type { Modelo } from './classificador';
 import { chaveDoPedido, completarPedido, COMANDOS, entenderPedido, type ComandoId, type CtxPedido, type EventoPedido, type Pedido, type Travessura } from './comandos';
@@ -43,6 +44,8 @@ import type { Estudo, MemoriaCerebro, Pendencia } from './memoria';
 import { classificar, lexicoBase, sentido } from './modelo';
 import { semelhanca } from './rede';
 import { calcular, derivar, fmt } from './numeros';
+import { cabeNaConversa } from './pertinencia';
+import { calculo, refDoCalculo, ultimoCalculoDe, type UltimoCalculo } from './calculo';
 import { sentimento, type Sentimento } from './sentimento';
 import { dobrar, normalizar, type Texto } from './texto';
 import { decidir, insistencias, motivos, type Decisao } from './vontade';
@@ -96,7 +99,9 @@ export type Acao =
   /** anota uma dívida nova no contrato */
   | { tipo: 'cobrar'; divida: TipoTributo; qtd: number; motivo: string }
   /** um capricho: novo, a sua resposta a um (aceito, feito, entrega...) ou só "ela falou dele agora" */
-  | { tipo: 'capricho'; op: 'novo' | 'falou' | OpCapricho; em: number; novo?: Capricho; texto?: string };
+  | { tipo: 'capricho'; op: 'novo' | 'falou' | OpCapricho; em: number; novo?: Capricho; texto?: string }
+  /** uma nota nova com texto (a história que vocês escreveram juntos) */
+  | { tipo: 'escreverNota'; pasta: string; titulo: string; texto: string };
 
 export interface ResultadoAcao {
   ok: boolean;
@@ -115,11 +120,15 @@ export interface Pensamento extends Reacao {
   aprendeu: Aprendido | null;
   /** o raciocínio, passo a passo (modo depuração) */
   traco: string[];
+  /** numa atividade: a parte que a voz pode reescrever e a que fica exata */
+  atividade?: VozAtividade;
 }
 
 type Vars = Record<string, string | number | undefined>;
 
 const MIN = 60_000;
+/** Assuntos em que o agradecimento é pela companhia, não pelo serviço. */
+const PESADOS = new Set(['papo.luto', 'triste', 'desabafo', 'papo.doente', 'papo.briga', 'papo.terminei', 'papo.medo', 'papo.fracasso', 'papo.pesadelo', 'papo.insonia', 'crise']);
 const SOCIAIS = new Set<string>([
   'amor', 'elogiame', 'rejeicao', 'desinstalar', 'provoca', 'cansaco', 'mau', 'triste', 'conquistei', 'feliz', 'saudade', 'piada', 'tedio', 'ideia', 'real', 'quem',
   'musica', 'obrigado', 'elogio', 'desculpa', 'bomdia', 'sono', 'saudacao', 'fome', 'treino', 'trabalho', 'tchau',
@@ -495,23 +504,39 @@ function pensarUm(estado: AnimaState, msg: string, ctx: CtxCerebro): Pensamento 
     return { ...r, estado: st, acao: null, intencao: 'crise', confianca: 1, decisao: null, pedido: null, traco };
   }
 
+  // 0b. as atividades juntos (jogo aberto, pedido de jogo, "revanche"): regra, antes da rede
+  // (a mensagem entra no diálogo antes da fala dela)
+  const jog = antesDoCerebro(comMc(s, registrarMensagem(s.memoria.cerebro, msg, 'atividade', ctx.now, s.falou)), msg, ctx);
+  if (jog) return daAtividade(jog, ctx.now, traco);
+
   // 1. o modelo + regras deterministas
   // um modelo dado pelo contexto (testes) vale sozinho; senão, a rede + o modelo do app
-  const prev = ctx.modelo === undefined ? classificar(t) : classificar(t, ctx.modelo, null);
+  // a rede lê também a última fala dela (até 15 min): "prova" depois de "você me ama?" é pedir prova de amor,
+  // não ter passado numa prova
+  const dela = ultimoDela(s.memoria.cerebro, ctx.now, s.falou, 15 * MIN);
+  // e a mensagem anterior da pessoa, se veio antes da fala dela: "ele tinha 12 anos" depois de "meu cachorro morreu"
+  const minhaAntes = ultimaMinha(s.memoria.cerebro, ctx.now, 10 * MIN);
+  // (a última fala dela só ganha carimbo na próxima mensagem: até lá, vale `falou`)
+  const antesTx = minhaAntes && (!dela || minhaAntes.em <= quandoFoi(dela, s.falou)) ? normalizar(minhaAntes.t, lx) : null;
+  const prev = ctx.modelo === undefined ? classificar(t, undefined, undefined, dela ? normalizar(dela.t, lx) : null, antesTx) : classificar(t, ctx.modelo, null);
   let rotulo = prev?.rotulo ?? (regra === 'pergunta' ? 'eco' : regra);
   let conf = prev?.p ?? 0.5;
   if (prev) traco.push(`modelo: ${prev.top.slice(0, 3).map(([r, p]) => `${r} ${(p * 100).toFixed(0)}%`).join(' · ')} (${prev.conhecidas} pistas)`);
+  if (dela && prev?.contexto !== undefined && prev.contexto >= 0.1) traco.push(`a fala dela ("${dela.t.slice(0, 50)}") mudou ${(prev.contexto * 100).toFixed(0)}% da leitura`);
   // capacidades exatas: conversão de unidades e calendário (antes da conta, que casaria o número solto)
   const dob = dobrar(t.original);
   const conv = converter(dob);
   const cal = conv ? null : datas(dob, ctx.now, s.memoria.fatos.aniversario);
   if (conv && (rotulo === 'converter' || conf < 0.9 || !rotulo.startsWith('cmd.'))) [rotulo, conf] = ['converter', 1];
   else if (cal && (rotulo === 'datas' || rotulo === 'data' || conf < 0.9 || !rotulo.startsWith('cmd.'))) [rotulo, conf] = ['datas', 1];
-  // derivada: "qual a derivada de x³" é conta, não papo (nem palavra pra guardar)
-  const deriv = conv || cal ? null : derivar(dob);
+  // cálculo: integral, derivada, limite ("qual a integral de x²?", e depois "e de 0 a 3?") é conta, não papo
+  const calc = conv || cal ? null : calculo(dob, ultimoCalculo(s, ctx.now));
+  // a derivada antiga fica de reserva (o calc do núcleo não leu a frase)
+  const deriv = conv || cal || (calc && !('erro' in calc)) ? null : derivar(dob);
+  const calcOk = calc && !('erro' in calc) ? calc : null;
   // "e mais 1?" logo depois de uma conta continua dela (antes da calculadora, que leria "+1")
-  const conta = conv || cal || deriv ? null : continuarConta(s, dob, ctx.now) ?? calcular(dob);
-  if ((conta || deriv) && (rotulo === 'conta' || conf < 0.9 || !rotulo.startsWith('cmd.'))) [rotulo, conf] = ['conta', 1];
+  const conta = conv || cal || calc || deriv ? null : continuarConta(s, dob, ctx.now) ?? calcular(dob);
+  if ((conta || deriv || calc) && (rotulo === 'conta' || conf < 0.9 || !rotulo.startsWith('cmd.'))) [rotulo, conf] = ['conta', 1];
   const consulta = entenderConsulta(t);
   if (consulta && !rotulo.startsWith('cmd.') && rotulo !== 'conta') [rotulo, conf] = ['lembrar', Math.max(conf, 0.9)];
   if (perguntaSobreEla(msg) && !rotulo.startsWith('cmd.') && rotulo !== 'lembrar') rotulo = 'sobre_ela';
@@ -547,11 +572,30 @@ function pensarUm(estado: AnimaState, msg: string, ctx: CtxCerebro): Pensamento 
   }
   // o assunto da conversa segura a intenção quando a rede hesita entre ele e outra coisa
   const assunto = assuntoRecente(s.memoria.cerebro, ctx.now)[0];
-  let peloAssunto = false;
-  if (prev && assunto && assunto !== rotulo && conf < 0.55 && !rotulo.startsWith('cmd.') && (assunto.startsWith('papo.') || ['triste', 'mau', 'cansaco', 'desabafo', 'trabalho', 'fome', 'sono'].includes(assunto))) {
+  const deAssuntoAberto = !!assunto && (assunto.startsWith('papo.') || ['triste', 'mau', 'cansaco', 'desabafo', 'trabalho', 'fome', 'sono', 'musica'].includes(assunto));
+  // "não passou", "não melhorou" não é "tô bem": é o que estava ruim (a dor, a tristeza) continuando
+  if (rotulo === 'estoubem' && /^(ainda )?(nao|nem|n) (passou|melhorou|melhorei|sarou|sarei|adiantou|mudou)\b|^(continua|segue|ta|esta) (igual|doendo|ruim)\b/.test(t.tokens.join(' '))) {
+    const volta = deAssuntoAberto ? assunto! : 'desabafo';
+    traco.push(`"${msg.trim()}" nega a melhora: não é estoubem, é ${volta}`);
+    rotulo = volta;
+  }
+  // continuar no assunto da conversa não precisa da palavra do assunto ("é elden ring" depois de falar do jogo)
+  let peloAssunto = !!prev && deAssuntoAberto && assunto === rotulo;
+  if (peloAssunto) traco.push(`continua no assunto da conversa (${assunto})`);
+  if (prev && assunto && assunto !== rotulo && conf < 0.55 && !rotulo.startsWith('cmd.') && deAssuntoAberto) {
     const p = prev.top.find(([r]) => r === assunto);
     if (p && p[1] >= 0.15) {
       traco.push(`a rede hesitou (${rotulo} ${(conf * 100).toFixed(0)}%); o assunto da conversa é ${assunto} (${(p[1] * 100).toFixed(0)}%): fico nele`);
+      [rotulo, conf] = [assunto, p[1]];
+      peloAssunto = true;
+    }
+  }
+  // trocar de assunto pede palavra do assunto novo na própria mensagem: "ela disse que eu não ligo pra ela"
+  // depois de "briguei com minha namorada" continua a briga, não vira "terminei" só porque "namorada" veio antes
+  if (prev && deAssuntoAberto && !peloAssunto && rotulo !== assunto && rotulo.startsWith('papo.') && conf < 0.9 && !temAncora(rotulo, t)) {
+    const p = prev.top.find(([r]) => r === assunto);
+    if (p && p[1] >= 0.05) {
+      traco.push(`${rotulo} (${(conf * 100).toFixed(0)}%) sem palavra dele na frase; o assunto aberto é ${assunto} (${(p[1] * 100).toFixed(0)}%): fico nele`);
       [rotulo, conf] = [assunto, p[1]];
       peloAssunto = true;
     }
@@ -561,19 +605,29 @@ function pensarUm(estado: AnimaState, msg: string, ctx: CtxCerebro): Pensamento 
   let escuta = false;
   let oferece: OpcaoFala | null = null;
   if (prev && !s.memoria.cerebro.pendente) {
+    const ancoraDela = dela && (prev.contexto ?? 0) >= 0.3 ? normalizar(dela.t, lx) : null;
+    // e na mensagem anterior da pessoa ("ele tinha 12 anos" depois de "meu cachorro morreu")
+    const ancoraAntes = antesTx && (prev.contexto ?? 0) >= 0.3 ? antesTx : null;
     const perguntaHora = /\?\s*$/.test(msg) || /\b(que horas|qual a hora|que dia|qual a data|que data|horas sao|dia e hoje)\b/.test(t.tokens.join(' '));
     const rejeita = (r: string, p: number, original: boolean): string | null => {
-      if (r.startsWith('cmd.')) {
+      // desfazer também é ordem ("piorou" não é desfaz isso; "dá pra voltar no tempo?" também não)
+      if (r.startsWith('cmd.') || r === 'desfazer') {
         if (r === 'cmd.agenda_ver' || r === 'cmd.paleta' || repeteRecusado) return null;
         // "meu amigo me chamou pra jogar mas tenho prova sexta" conta, não manda;
         // e ordem a menos de 30% sem forma de pedido é chute ("ela tá internada desde segunda" não é abrir nota)
         return ordemSemPedido(r, t, p) || (p < 0.3 && !pede(t)) ? 'a frase conta e não pede' : null;
       }
+      // o cardápio de jogos só com convite claro ("é elden ring" a 21% não é "vamos jogar?")
+      if (r === 'jogar' && p < 0.5 && !pede(t) && !/\b(jogar|brincar|brinca|desafia)\b/.test(t.tokens.join(' '))) return 'ninguém chamou pra jogar';
       if ((r === 'hora' || r === 'data') && !perguntaHora) return 'ninguém perguntou a hora';
+      if (r === 'porque' && !/\b(por que|porque|pq|por q|motivo|pra que|para que)\b|^(por|pq)$/.test(t.tokens.join(' '))) return 'ninguém perguntou por quê';
       if ((r === 'repetir' || r === 'insistir') && !s.memoria.cerebro.ultimoPedido) return 'não tem pedido para repetir';
       if (peloAssunto && original) return null;
       if (original && p < 0.2 && !['conta', 'converter', 'datas', 'lembrar', 'sobre_ela', 'crise'].includes(r)) return 'é chute';
-      if (p < 0.8 && !temAncora(r, t)) return 'nenhuma palavra do assunto na frase';
+      // quando a fala dela mudou a leitura, a palavra do assunto pode estar nela ("e a gripe?" → "piorei")
+      // e quando foi a fala dela que levou ao assunto (mudou metade da leitura ou mais), mesmo com a rede certa:
+      // "de calabresa" depois de "pizza. come devagar." não é bicho de estimação
+      if ((p < 0.8 || (prev.contexto ?? 0) >= 0.5) && !temAncora(r, t) && !(ancoraDela && temAncora(r, ancoraDela)) && !(ancoraAntes && temAncora(r, ancoraAntes))) return 'nenhuma palavra do assunto na frase';
       return null;
     };
     const motivo = rejeita(rotulo, conf, true);
@@ -589,6 +643,17 @@ function pensarUm(estado: AnimaState, msg: string, ctx: CtxCerebro): Pensamento 
       escuta = rotulo === 'eco' || rotulo === 'fato';
     }
   }
+  // frase que não é intenção nenhuma (ou cujo palpite a leitura derrubou), logo depois de um assunto, é o
+  // assunto seguindo ("construí uma casa" depois de "to jogando minecraft", "é elden ring" depois do jogo);
+  // pergunta não, que pode ser outra coisa
+  const recente = ultimaMinha(s.memoria.cerebro, ctx.now, 3 * MIN);
+  let segue = false;
+  if (prev && deAssuntoAberto && recente?.i === assunto && (rotulo === 'eco' || rotulo === 'fato') && !/\?/.test(msg) && regra !== 'pergunta') {
+    traco.push(`não é intenção nenhuma (${rotulo} ${(conf * 100).toFixed(0)}%) e vem logo depois de ${assunto}: sigo no assunto`);
+    [rotulo, conf] = [assunto, prev.top.find(([r]) => r === assunto)?.[1] ?? 0.3];
+    segue = true;
+    escuta = false;
+  }
   traco.push(`intenção: ${rotulo} (${(conf * 100).toFixed(0)}%)`);
   // a mensagem entra na memória de trabalho do diálogo
   s = comMc(s, registrarMensagem(s.memoria.cerebro, msg, rotulo, ctx.now, s.falou));
@@ -602,11 +667,17 @@ function pensarUm(estado: AnimaState, msg: string, ctx: CtxCerebro): Pensamento 
     if (pend.tipo !== 'negocia' && pend.tipo !== 'adiado') s = comMc(s, { ...s.memoria.cerebro, pendente: null });
   }
 
+  // "vamos jogar?": o cardápio do que ela sabe jogar de verdade (com botões)
+  if (rotulo === 'jogar') return daAtividade(cardapio(s, ctx), ctx.now, traco);
+
   const humor = humorDe(s, ctx.now, ctx.intensidade);
   const mc = s.memoria.cerebro;
   const vars = baseVars(s, ctx);
+  // a linha que abre supondo outra situação ("doente?", "internado?") só cabe se a conversa falou disso
+  const antes = mensagemAnterior(mc, ctx.now, 5 * MIN);
+  const ctxFala: CtxCerebro = { ...ctx, cabe: cabeNaConversa([msg, ...(antes ? [antes.t] : [])]) };
   const so = (grupos: string[], extra: Vars = {}, opcoes?: OpcaoFala[], gesto?: Gesto, ref?: Record<string, string | number>): Pensamento => {
-    let f = falaDe(grupos, s, humor, ctx, { ...vars, ...extra });
+    let f = falaDe(grupos, s, humor, ctxFala, { ...vars, ...extra });
     if (f) {
       f = temperar(f, ctx);
       f = opcoes ? { ...f, opcoes } : botoes(f, ctx);
@@ -752,7 +823,8 @@ function pensarUm(estado: AnimaState, msg: string, ctx: CtxCerebro): Pensamento 
       const RECUSA = /^(nao vou|nao quero|me recuso|nem pensar|jamais|nem a pau|de jeito nenhum)\b/;
       const resposta = FIZ.test(dk) || SIM.test(dk) || AINDA.test(dk) || NAO.test(dk);
       const nPal = msg.trim().split(/\s+/).filter(Boolean).length;
-      const ENTREGA_OK = new Set(['amor', 'elogio', 'saudade', 'feliz', 'eco', 'ideia', 'musica', 'conquistei', 'risada', 'espanto']);
+      // (sobre_ela fora de pergunta: um apelido para ela, "minha assombração favorita", é a entrega)
+      const ENTREGA_OK = new Set(['amor', 'elogio', 'saudade', 'feliz', 'eco', 'ideia', 'musica', 'conquistei', 'risada', 'espanto', 'sobre_ela']);
       const entrega = comoProva(al) === 'texto' && !(curta && resposta) && !/\?\s*$/.test(msg) && nPal >= Math.max(1, minimoDe(al)) && (nPal >= 10 || conf < 0.7 || ENTREGA_OK.has(rotulo) || rotulo.startsWith('papo.'));
       if (entrega) rotulo = 'capricho.entrega';
       else if (curta && pedindo) {
@@ -902,6 +974,18 @@ function pensarUm(estado: AnimaState, msg: string, ctx: CtxCerebro): Pensamento 
   }
 
   // 5. habilidades
+  if (rotulo === 'conta' && calcOk) {
+    traco.push(`${calcOk.op}: ${calcOk.expr} = ${calcOk.resultado}`);
+    const ref = refDoCalculo(calcOk.ultimo);
+    const v = { expr: calcOk.expr, resultado: calcOk.resultado, v: calcOk.v, a: calcOk.a, b: calcOk.b, ponto: calcOk.ponto };
+    const grupo = calcOk.op === 'integral' ? (calcOk.a !== undefined ? 'responde.integral.definida' : 'responde.integral')
+      : calcOk.op === 'derivada' ? (calcOk.ponto !== undefined ? 'responde.derivada.ponto' : 'responde.derivada') : 'responde.limite';
+    return so([grupo], v, undefined, undefined, ref);
+  }
+  if (rotulo === 'conta' && calc && 'erro' in calc && !deriv) {
+    traco.push(`${calc.op}: ${calc.erro === 'ler' ? 'não li a função' : 'não deu para calcular'}`);
+    return so([`responde.${calc.op}.${calc.erro === 'ler' ? 'erro' : 'nao'}`, `responde.${calc.op}.erro`]);
+  }
   if (rotulo === 'conta' && deriv) {
     traco.push('derivada');
     if ('erro' in deriv) return so(['responde.derivada.erro']);
@@ -984,8 +1068,14 @@ function pensarUm(estado: AnimaState, msg: string, ctx: CtxCerebro): Pensamento 
       }
     }
   }
+  // 5b2. "obrigado por estar aqui" no meio de um assunto pesado: nada de "de nada, eu sou boa nisso"
+  if (rotulo === 'obrigado' && assuntoRecente(s.memoria.cerebro, ctx.now, 10 * MIN).some((i) => PESADOS.has(i))) {
+    traco.push('agradeceu no meio de um assunto pesado');
+    return { ...so(['conversa.obrigado.junto']), intencao: 'obrigado' };
+  }
   // 5c. pergunta sobre o mundo ("o que é um buraco negro?"): ela não tem enciclopédia e não finge que tem
-  const saber = rotulo.startsWith('cmd.') && conf >= 0.6 ? null : perguntaDeSaber(t);
+  const naoSoube = ctx.now - s.falou < 5 * MIN && !!ultimoDela(s.memoria.cerebro, ctx.now, s.falou)?.ditos?.some((d) => d.g === 'conversa.naosei');
+  const saber = rotulo.startsWith('cmd.') && conf >= 0.6 ? null : perguntaDeSaber(t) ?? (naoSoube ? outraPerguntaDeSaber(t) : null);
   if (saber && !consulta && !['conta', 'converter', 'datas', 'data', 'hora'].includes(rotulo) && (conf < 0.9 || ['sobre_ela', 'eco', 'pergunta', 'capacidades', 'quem', 'lembrar'].includes(rotulo))) {
     traco.push(`pergunta sobre o mundo: "${saber}" (não sei, e não invento)`);
     return { ...so(['conversa.naosei', 'conversa.pergunta'], { assunto: saber }), intencao: 'naosei' };
@@ -1006,7 +1096,9 @@ function pensarUm(estado: AnimaState, msg: string, ctx: CtxCerebro): Pensamento 
     escuta = false;
   }
   if (escuta) traco.push('escuto: espelho ou um "continua", sem chutar assunto');
-  const r = responder(s, msg, ctx, dicaFinal || escuta ? { ...(dicaFinal ? { intencao: dicaFinal } : {}), escuta } : undefined);
+  // o assunto seguindo: pela regra (a rede não achou nada) ela só acompanha; com a rede de acordo, às vezes
+  const segueAqui = segue && dicaFinal === assunto && !escuta ? true : peloAssunto && recente?.i === rotulo && dicaFinal === rotulo ? 'talvez' as const : undefined;
+  const r = responder(s, msg, ctxFala, dicaFinal || escuta ? { ...(dicaFinal ? { intencao: dicaFinal } : {}), escuta, ...(segueAqui ? { segue: segueAqui } : {}) } : undefined);
   let st = r.estado;
   const mc2 = { ...st.memoria.cerebro, social: [...st.memoria.cerebro.social, ctx.now].slice(-30) };
   if (r.intencao === 'amor') mc2.declaracaoEm = ctx.now;
@@ -1037,6 +1129,17 @@ function pensarUm(estado: AnimaState, msg: string, ctx: CtxCerebro): Pensamento 
 }
 
 // ------------------------------------------------------------------ conta em sequência
+
+/** A última integral/derivada/limite que ela fez (até 5 minutos), para "e a derivada?", "e de 0 a 3?". */
+function ultimoCalculo(s: AnimaState, now: number): UltimoCalculo | null {
+  if (now - s.falou > 5 * MIN) return null;
+  const ela = ultimoDela(s.memoria.cerebro, now, s.falou);
+  for (const d of [...(ela?.ditos ?? [])].reverse()) {
+    const u = ultimoCalculoDe(d.ref);
+    if (u) return u;
+  }
+  return null;
+}
 
 /**
  * "quanto é 15 vezes 23?" → "e se dividir por 5?": a conta continua do último resultado
@@ -1155,7 +1258,7 @@ export function pensar(estado: AnimaState, msg0: string, ctx: CtxCerebro): Pensa
   const corta = p0.length >= 2 && !estado.memoria.cerebro.pendente && soMarcador(normalizar(p0[0]!, lx0)) && !RESPOSTA_CURTA.test(normalizar(p0[0]!, lx0).tokens.join(' ')) && intencaoDe(msg0) !== 'crise';
   const msg = corta ? msg0.slice(msg0.indexOf(p0[1]!)) : msg0;
   const partes = msg === msg0 ? p0 : segmentar(msg);
-  if (partes.length < 2 || intencaoDe(msg) === 'crise' || estado.memoria.cerebro.pendente) return pensarUm(estado, msg, ctx);
+  if (partes.length < 2 || intencaoDe(msg) === 'crise' || estado.memoria.cerebro.pendente || atividadeAtual(estado, ctx.now)) return pensarUm(estado, msg, ctx);
   // as intenções de cada parte (a rede é barata: ~20 ms por parte)
   const lx = lexicoBase();
   const rotulos = partes.map((p) => {
@@ -1188,6 +1291,14 @@ export function pensar(estado: AnimaState, msg0: string, ctx: CtxCerebro): Pensa
   const traco = rs.flatMap((r, i) => [`── parte ${i + 1}: "${ditas[i]}"`, ...r.traco]);
   traco.unshift(`a mensagem tem ${rs.length} intenções: ${rs.map((r) => r.intencao).join(' + ')}`);
   return { ...principal, estado: s, fala, acao: acoes[0] ?? null, ...(acoes.length > 1 ? { acoes: acoes.slice(1) } : {}), traco };
+}
+
+/** A jogada vira pensamento; a história pronta vira nota. */
+function daAtividade(j: Jogada, now: number, traco: string[]): Pensamento {
+  traco.push(`atividade: ${j.traco}`);
+  const st = { ...j.estado, falou: now };
+  const acao: Acao | null = j.escrito ? { tipo: 'escreverNota', ...j.escrito } : null;
+  return { estado: st, fala: j.fala, acao, intencao: j.intencao, confianca: 1, decisao: null, pedido: null, aprendeu: null, traco, ...(j.voz ? { atividade: j.voz } : {}) };
 }
 
 /** "Por quê?": ela explica a última decisão com os fatores mais fortes. */

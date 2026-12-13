@@ -5,6 +5,8 @@
  *
  *   ollama serve &                     (e `ollama pull llama3.1` uma vez)
  *   node scripts/anima-cerebro/parafrasear.mjs [--modelo llama3.1] [--rodadas 3] [--por 25] [--paralelo 3] [--so esclarecer,corrige]
+ *       [--forcar]  (gera as rodadas mesmo para intenção que já tem frases: para um modelo novo somar às antigas)
+ *       [--saida arquivo.tsv]  (padrão: parafrases.tsv)
  *
  * A gramática (corpus.ts) ensina cada intenção com as palavras que ela tem. O
  * modelo de linguagem conhece o resto da língua: para cada intenção ele recebe
@@ -36,7 +38,8 @@ const RODADAS = Number(opt('rodadas', 3));
 const POR = Number(opt('por', 25));
 const PARALELO = Number(opt('paralelo', 3));
 const SO = opt('so', '') ? new Set(opt('so', '').split(',')) : null;
-const SAIDA = join(dirname(fileURLToPath(import.meta.url)), 'parafrases.tsv');
+const SAIDA = opt('saida', join(dirname(fileURLToPath(import.meta.url)), 'parafrases.tsv'));
+const FORCAR = args.includes('--forcar');
 const URL_OLLAMA = process.env.OLLAMA_HOST ? `http://${process.env.OLLAMA_HOST.replace(/^https?:\/\//, '')}` : 'http://127.0.0.1:11434';
 
 /** Onde o nome da intenção não diz o bastante (o resto se explica pelos exemplos). */
@@ -161,7 +164,8 @@ Responda só com JSON: {"frases": ["...", "..."]}`;
   const r = await fetch(`${URL_OLLAMA}/api/generate`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ model: MODELO, prompt, format: 'json', stream: false, options: { temperature: 0.95, top_p: 0.95, num_predict: 1400 } }),
+    // think: false — modelos que "pensam" (Gemma 4, Qwen 3) gastariam o orçamento raciocinando
+    body: JSON.stringify({ model: MODELO, prompt, format: 'json', stream: false, think: false, options: { temperature: 0.95, top_p: 0.95, num_predict: 1400 } }),
   });
   if (!r.ok) throw new Error(`ollama ${r.status}: ${await r.text()}`);
   const j = await r.json();
@@ -184,7 +188,7 @@ function limpa(t) {
 
 const rotulos = C.ROTULOS.filter((r) => !SO || SO.has(r));
 const alvo = RODADAS * POR * 0.6;
-const fila = rotulos.flatMap((r) => Array.from({ length: RODADAS }, (_, k) => [r, k])).filter(([r]) => (jaTem.get(r)?.size ?? 0) < alvo);
+const fila = rotulos.flatMap((r) => Array.from({ length: RODADAS }, (_, k) => [r, k])).filter(([r]) => FORCAR || (jaTem.get(r)?.size ?? 0) < alvo);
 console.log(`${fila.length} pedidos para ${new Set(fila.map(([r]) => r)).size} intenções (${MODELO}, ${PARALELO} em paralelo)`);
 const t0 = Date.now();
 let feitos = 0, novas = 0;

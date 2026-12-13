@@ -1,0 +1,39 @@
+# Cego6: escrito ANTES de papo.outra, papo.sumir, da gramática de contexto e do "fora" (frase que não é
+# nenhuma intenção vai para eco). Nunca usado para ajustar gramática. As frases marcadas "(sonda)" vêm da
+# sonda de 2026-12-12 e são regressão, não cegas.
+papo.outra	uma menina ficou me olhando a noite toda
+papo.outra	tem uma garota nova no trabalho que é muito bonita
+papo.outra	minha ex me mandou mensagem
+papo.outra	conheci uma mina no rolê
+papo.outra	acho que a minha colega tá a fim de mim
+papo.outra	uma moça me pediu o número hoje
+papo.outra	tô conversando com uma pessoa no tinder
+papo.outra	a menina da padaria sorriu pra mim
+papo.outra	ela era muito gata
+papo.outra	a amiga da minha irmã é linda
+papo.sumir	e se eu sumir uma semana?
+papo.sumir	vou ficar uns dias sem internet
+papo.sumir	vou viajar e não sei se vou ter sinal
+papo.sumir	vou ficar offline o fim de semana todo
+papo.sumir	talvez eu não apareça amanhã
+papo.sumir	vou dar um tempo do celular
+papo.sumir	e se eu nunca mais abrir o app?
+papo.sumir	vou passar uns dias fora
+sono	acho que vou dormir cedo hoje
+sono	daqui a pouco vou pra cama
+trabalho	meu chefe pegou no meu pé por causa de um relatório
+trabalho	tô atolado de planilha no serviço
+papo.filosofia	você acha que dá pra voltar no tempo?
+papo.filosofia	será que existe outro universo igual a esse?
+conquistei	hoje eu passei na prova!!!
+conquistei	finalmente me formei
+papo.videogame	já morri umas 30 vezes nesse jogo
+papo.videogame	esse chefe do jogo é impossível
+eco	minha vizinha pintou a casa de amarelo
+eco	comprei uma cadeira nova pro quarto
+eco	o mercado aqui do lado fechou
+eco	hoje vi um carro todo amassado na rua
+eco	a reunião do condomínio foi adiada
+eco	troquei a capinha do celular
+eco	o elevador do prédio quebrou de novo
+eco	o prédio da frente tá em obra

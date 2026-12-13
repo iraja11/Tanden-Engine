@@ -9,7 +9,7 @@ import { banco, textoDe } from '../cofre';
 import { carregar, indices, prever, type Amostra, type Modelo, type Previsao } from './classificador';
 import { palavrasDaGramatica, type Exemplo } from './corpus';
 import { MODELO_DAT } from './modelo.dat';
-import { carregarRede, probabilidadesDaRede, vetorDaRede, type Rede } from './rede';
+import { carregarRede, CTX_ELA, probabilidadesDaRede, vetorDaRede, type Rede } from './rede';
 import { Lexico, normalizar, type Texto } from './texto';
 import { VOCABULARIO_DAT } from './vocabulario.dat';
 
@@ -83,19 +83,33 @@ const PESO_REDE = 0.75;
  * palavras) quando os dois conhecem as mesmas intenções. Os dois erram em
  * coisas diferentes: a rede vê ordem e contexto, o antigo é mais firme com
  * palavra-chave solta. Sem rede, só o antigo.
+ *
+ * `ctx` é a última fala dela e `antes`, a mensagem anterior da pessoa (se a
+ * rede sabe ler contexto; a mensagem anterior só numa rede com lugar para ela).
+ * O antigo não vê contexto: quanto mais o contexto muda a leitura da rede
+ * ("prova" depois de "amo"), menos ele pesa.
  */
-export function classificar(t: Texto, m: Modelo | null = modeloPadrao(), r: Rede | null = redePadrao()): Previsao | null {
+export function classificar(t: Texto, m: Modelo | null = modeloPadrao(), r: Rede | null = redePadrao(), ctx?: Texto | null, antes?: Texto | null): Previsao | null {
   if (!r) return m ? prever(m, t) : null;
-  const { p, conhecidas } = probabilidadesDaRede(r, t);
+  const leContexto = !!r.posc && r.Lc > 0 && ((!!ctx && ctx.tokens.length > 0) || (r.Lc > CTX_ELA && !!antes && antes.tokens.length > 0));
+  const { p, conhecidas } = probabilidadesDaRede(r, t, leContexto ? ctx : null, leContexto ? antes : null);
+  let mudou: number | undefined;
+  if (leContexto) {
+    const p0 = probabilidadesDaRede(r, t).p;
+    let comum = 0;
+    for (let i = 0; i < p.length; i++) comum += Math.min(p[i]!, p0[i]!);
+    mudou = Math.max(0, Math.min(1, 1 - comum));
+  }
   const final = Float32Array.from(p);
   if (m && m.rotulos.length === r.rotulos.length && m.rotulos.every((x, i) => x === r.rotulos[i])) {
     const a = prever(m, t, m.rotulos.length);
     const pa = new Map(a.top);
-    for (let i = 0; i < final.length; i++) final[i] = PESO_REDE * p[i]! + (1 - PESO_REDE) * (pa.get(r.rotulos[i]!) ?? 0);
+    const antigo = (1 - PESO_REDE) * (1 - (mudou ?? 0));
+    for (let i = 0; i < final.length; i++) final[i] = (1 - antigo) * p[i]! + antigo * (pa.get(r.rotulos[i]!) ?? 0);
   }
   const ordem = [...final.keys()].sort((x, y) => final[y]! - final[x]!);
   const top = ordem.slice(0, 6).map((i) => [r.rotulos[i]!, final[i]!] as [string, number]);
-  return { rotulo: top[0]![0], p: top[0]![1], top, conhecidas };
+  return { rotulo: top[0]![0], p: top[0]![1], top, conhecidas, ...(mudou !== undefined ? { contexto: mudou } : {}) };
 }
 
 /** O significado de uma frase pela rede (vetor unitário), ou null se a rede não carregou ou não tem a cabeça de significado. */

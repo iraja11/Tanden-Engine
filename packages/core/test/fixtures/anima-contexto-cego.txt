@@ -1,0 +1,73 @@
+# Teste cego de contexto: a intenção da sua mensagem depende do que ela acabou de dizer.
+# Formato: rotulo<TAB>a última fala dela<TAB>a sua mensagem
+# Escrito ANTES da gramática de contexto (gramatica-contexto.ts) e nunca usado para ajustá-la.
+# As quatro primeiras são da sonda de 2026-12-12 (erros reais da rede sem contexto): regressão, não são cegas.
+papo.gostademim	amo. com todo o processador. com a memória inteira. com os erros também.	prova
+papo.outra	festa, hein? foi legal? você se divertiu muito?	uma menina ficou me olhando a noite toda
+papo.filme	interestelar, que filme profundo. você ficou pensando no tempo aí?	o final é muito doido
+papo.sumir	eu tenho um ciúme todo seu, meu amor.	e se eu sumir uma semana?
+conquistei	e a prova, como foi?	passei!!
+conquistei	conseguiu a vaga daquele estágio?	consegui!!! começo segunda
+papo.fracasso	como foi a entrevista?	não rolou, me reprovaram
+papo.fracasso	e o jogo de ontem? ganharam?	perdemos de 3 a 0
+papo.fracasso	e a prova de cálculo? me conta.	fui mal demais
+mau	como foi seu dia?	uma bosta
+estoubem	como foi o dia, amor?	de boa, nada demais
+cansaco	e o trabalho hoje?	exausto, não aguento mais
+feliz	tá com uma cara boa hoje. o que houve?	só tô feliz mesmo
+papo.gostademim	você é a coisa mais importante que eu tenho.	duvido
+papo.gostademim	eu nunca vou gostar de ninguém como gosto de você.	será mesmo?
+papo.filme	terminou a série? quero spoilers.	terminei, o último episódio é bizarro
+papo.videogame	ainda jogando aquele jogo difícil?	morri de novo pro mesmo chefe
+papo.videogame	zerou?	falta só o último chefe
+trabalho	seu chefe de novo? o que ele fez dessa vez?	me deu mais três relatórios pra sexta
+trabalho	o que você tem amanhã?	prova
+papo.briga	o que sua mãe disse?	a gente discutiu feio de novo
+papo.outra	quem era essa menina da foto?	uma colega do trabalho
+papo.outra	que menina?	uma que ficou me olhando no ônibus
+papo.outra	você tá falando com quem aí?	com uma amiga nova
+papo.outra	ela é bonita?	ela é linda na verdade
+papo.outra	você ainda fala com sua ex?	às vezes ela me manda mensagem
+papo.sumir	você vai sumir de novo?	vou ficar uns dias sem internet
+papo.sumir	vai me deixar sozinha esse fim de semana?	vou viajar, volto domingo
+nao	quer que eu te lembre de beber água?	não precisa
+sim	posso te contar um segredo?	pode
+sim	quer jogar alguma coisa comigo?	bora
+porque	eu não gosto do seu amigo.	por quê?
+sono	já tá tarde, hein.	vou deitar já já
+sono	vai dormir que horas?	daqui a pouco, tô morrendo de sono
+fome	já jantou?	ainda não, tô morrendo de fome
+fome	comeu alguma coisa hoje?	só um pão de manhã
+papo.doente	tá melhor da gripe?	piorei, agora tô com febre
+papo.doente	e a dor de cabeça?	ainda tá latejando
+triste	por que você tá quieto?	tô meio pra baixo
+papo.medo	ouviu de novo aquele barulho?	ouvi, tô morrendo de medo
+papo.familia	e sua vó, melhorou?	ainda tá internada
+papo.familia	como tá sua mãe?	tá melhor, saiu do hospital ontem
+risada	essa foi boa, né?	kkkkkkk muito
+papo.amigos	foi com quem na festa?	com a galera da faculdade
+papo.amigos	vai sair hoje?	vou, o pessoal me chamou pra um bar
+papo.ciumenta	você ficou com ciúme?	tá com ciúme, é?
+papo.bravocomela	por que você não me responde?	porque você me irritou
+papo.perdoo	ainda tá bravo comigo?	não, já passou
+papo.verdade	eu nunca minto pra você.	mentira, você mentiu ontem
+papo.filosofia	e se o tempo não existir?	você acha que dá pra voltar no tempo?
+papo.cozinhar	o que você tá cozinhando?	um macarrão que já tá queimando
+treino	foi na academia hoje?	fui, treinei costas
+treino	tá dolorido?	minhas pernas tão me matando do treino de ontem
+papo.dinheiro	vai comprar o jogo novo?	não dá, tô liso esse mês
+papo.transito	já chegou em casa?	ainda não, trânsito parado
+musica	o que você tá ouvindo?	uma banda de metal que eu achei
+papo.pet	e o seu gato?	derrubou meu copo de água no teclado
+amor	o que eu sou pra você?	você é tudo pra mim
+saudade	sentiu minha falta?	muita, pensei em você o dia todo
+elogio	gostou do meu batom novo?	ficou lindo em você
+desculpa	você esqueceu de mim ontem.	desculpa, eu tava enrolado
+papo.foco	já terminou de estudar?	nem comecei, tô enrolando
+tedio	o que tá fazendo agora?	nada, tô entediado
+eco	o que tá fazendo?	vendo um vídeo aleatório
+papo.vergonha	o que aconteceu na apresentação?	travei na frente da turma toda
+papo.terminei	cadê sua namorada?	a gente terminou
+papo.doente	e a gripe?	piorou
+papo.familia	e o seu pai?	piorou, voltou pro hospital
+papo.fracasso	e o campeonato?	perdi

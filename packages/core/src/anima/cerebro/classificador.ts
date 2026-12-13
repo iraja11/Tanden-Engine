@@ -95,6 +95,8 @@ export interface Previsao {
   top: Array<[string, number]>;
   /** quantas características o modelo conhecia */
   conhecidas: number;
+  /** quanto a última fala dela mudou a leitura (0: nada; 1: tudo), quando a rede leu o contexto */
+  contexto?: number;
 }
 
 function busca(idx: Uint32Array, x: number): number {

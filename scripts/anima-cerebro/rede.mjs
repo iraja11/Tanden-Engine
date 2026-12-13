@@ -9,7 +9,7 @@
  *   scripts/anima-cerebro/.venv/bin/python scripts/anima-cerebro/rede.py <pasta>
  *       treina na GPU e grava <pasta>/rede.bin
  *
- *   node scripts/anima-cerebro/rede.mjs empacotar <pasta>
+ *   node scripts/anima-cerebro/rede.mjs empacotar <pasta> [--seco]
  *       confere que o TypeScript dá o mesmo resultado que o PyTorch, avalia e
  *       grava packages/core/src/anima/cerebro/rede.dat.ts
  *
@@ -30,6 +30,8 @@ const DAT = join(SRC, 'rede.dat.ts');
 const FIX = join(ROOT, 'packages/core/test/fixtures');
 
 const C = await import(pathToFileURL(join(SRC, 'corpus.ts')).href);
+const GC = await import(pathToFileURL(join(SRC, 'gramatica-contexto.ts')).href);
+const COFRE = await import(pathToFileURL(join(SRC, '..', 'cofre.ts')).href);
 const R = await import(pathToFileURL(join(SRC, 'rede.ts')).href);
 const M = await import(pathToFileURL(join(SRC, 'modelo.ts')).href);
 const K = await import(pathToFileURL(join(SRC, 'classificador.ts')).href);
@@ -51,21 +53,36 @@ function frases(arq) {
   });
 }
 
-/** Grava exemplos como: u32 n · u16 y[n] · u8 ntok[n] · u8 nfeat[total tokens] · u32 ids[...] */
-function gravarBin(arq, ex, L) {
-  const lx = M.lexicoBase();
-  const pos = new Map(rotulos.map((r, i) => [r, i]));
+/**
+ * Grava exemplos como: u32 n · u16 y[n] · u8 ntok[n] · u8 nfeat[total tokens] · u32 ids[...]
+ * Se algum exemplo tem contexto (a última fala dela), grava ao lado `<nome>.ctx.bin` no mesmo
+ * formato, com y = 1 quando o rótulo DEPENDE do contexto (os quadros de gramatica-contexto.ts).
+ */
+function gravarBin(arq, ex, L, Lc = 0) {
+  const r = gravarStream(arq, ex.map((e) => ({ toks: R.idsDaRede(T.normalizar(e.texto, M.lexicoBase()), L, BUCKETS), y: pos0.get(e.rotulo) ?? 0 })));
+  if (Lc > 0 && ex.some((e) => e.ctx || e.antes)) {
+    const lx = M.lexicoBase();
+    gravarStream(arq.replace(/\.bin$/, '.ctx.bin'), ex.map((e) => ({
+      toks: e.ctx || e.antes ? R.idsDoContexto(e.ctx ? T.normalizar(e.ctx, lx) : null, Lc, BUCKETS, e.antes ? T.normalizar(e.antes, lx) : null) : [],
+      y: e.dep ? 1 : 0,
+    })));
+  }
+  return r;
+}
+
+const pos0 = new Map(rotulos.map((r, i) => [r, i]));
+
+function gravarStream(arq, linhas) {
   const ys = [], ntok = [], nfeat = [], ids = [];
-  for (const e of ex) {
-    const toks = R.idsDaRede(T.normalizar(e.texto, lx), L, BUCKETS);
-    ys.push(pos.get(e.rotulo) ?? 0);
+  for (const { toks, y } of linhas) {
+    ys.push(y);
     ntok.push(toks.length);
     for (const t of toks) {
       nfeat.push(Math.min(255, t.length));
       ids.push(...t.slice(0, 255));
     }
   }
-  const n = ex.length;
+  const n = linhas.length;
   const buf = Buffer.alloc(4 + n * 2 + n + nfeat.length + 3 + ids.length * 4 + 8);
   let o = buf.writeUInt32LE(n, 0);
   for (const y of ys) o = buf.writeUInt16LE(y, o);
@@ -77,6 +94,53 @@ function gravarBin(arq, ex, L) {
   return { n, tokens: nfeat.length, ids: ids.length };
 }
 
+/** Falas reais dela, para servir de contexto sem relação (ela pode ter dito qualquer coisa antes). */
+/** As falas reais dela (sem variáveis): `soltas` para contexto qualquer, `porGrupo` para os grupos dos quadros. */
+function falasDeContexto() {
+  const soltas = [];
+  const porGrupo = new Map();
+  const quadros = GC.gruposDoContexto();
+  const b = COFRE.banco();
+  for (const [g, ls] of Object.entries(b.falas)) {
+    const conversa = /^(conversa|papo|saudade|espontanea|sobre_ela|amor|elogio|piada|feliz|triste|cansaco|mau|tedio|comovai|saudacao|bomdia|sono|fome|real|quem|provoca|conquistei)/.test(g);
+    if (!conversa && !quadros.has(g)) continue;
+    for (const l of ls) {
+      const t = COFRE.textoDe(typeof l === 'string' ? { t: l } : l).replace(/\{\{([^|}]*)[^}]*\}\}/g, '$1');
+      if (/[{}*]/.test(t) || t.length < 8 || t.length > 160) continue;
+      if (conversa) soltas.push({ t, g });
+      if (quadros.has(g)) porGrupo.set(g, [...(porGrupo.get(g) ?? []), t]);
+    }
+  }
+  return { soltas, porGrupo, quadros };
+}
+
+/**
+ * Junta o corpus com contexto: uma parte ganha uma fala dela que não muda o rótulo. 70% são falas reais,
+ * 30% modelos dos quadros (para a rede não aprender que "modelo curto = contexto que importa"). Resposta
+ * curta ("sério?", "prova") nunca ganha fala de um grupo dos quadros: ali a fala mudaria o sentido.
+ */
+function comContexto(ex, falas, frac, semente, antes = [], fracAntes = 0.3) {
+  let a = semente >>> 0;
+  const rand = () => ((a = (Math.imul(a, 1103515245) + 12345) >>> 0) / 4294967296);
+  const { soltas, quadros } = falas;
+  // e, em parte, uma mensagem anterior qualquer da pessoa (de outro assunto): a frase clara não muda por ela
+  const comAntes = (e) => (antes.length && rand() < fracAntes ? { ...e, antes: antes[Math.floor(rand() * antes.length)] } : e);
+  return ex.map((e) => {
+    if (rand() >= frac) return e;
+    const curta = e.texto.trim().split(/\s+/).length <= 3;
+    if (!curta && rand() < 0.3) return comAntes({ ...e, ctx: GC.elaDeUmQuadro(rand) });
+    let f = soltas[Math.floor(rand() * soltas.length)];
+    for (let i = 0; curta && quadros.has(f.g) && i < 8; i++) f = soltas[Math.floor(rand() * soltas.length)];
+    return comAntes({ ...e, ctx: f.t });
+  });
+}
+
+/** Metade dos exemplos ganha uma mensagem anterior fixa (para a validação e a paridade serem as mesmas no export e no empacotar). */
+function comAntesFixo(ex) {
+  const pool = C.gerarCorpus(2, 31).map((e) => e.texto);
+  return ex.map((e, i) => (i % 2 ? { ...e, antes: pool[(i * 7) % pool.length] } : e));
+}
+
 function medir(prever, lista) {
   let ok = 0;
   const erros = [];
@@ -86,6 +150,24 @@ function medir(prever, lista) {
     else erros.push(`  ${rotulo} → ${p.rotulo} (${p.p.toFixed(2)})  "${texto}"`);
   }
   return { ok, n: lista.length, erros };
+}
+
+/** O teste cego de continuação: rótulo, a mensagem anterior, a fala dela, a mensagem nova. */
+function frasesDeSeguir(arq = 'anima-seguir-cego.txt') {
+  if (!existsSync(join(FIX, arq))) return [];
+  return readFileSync(join(FIX, arq), 'utf8').split('\n').filter((l) => l.trim() && !l.startsWith('#')).map((l) => {
+    const [rotulo, antes, ela, texto] = l.split('\t');
+    return { rotulo, antes, ela, texto };
+  });
+}
+
+/** O teste cego de contexto: rotulo, a fala dela, a sua mensagem. */
+function frasesComContexto(arq = 'anima-contexto-cego.txt') {
+  if (!existsSync(join(FIX, arq))) return [];
+  return readFileSync(join(FIX, arq), 'utf8').split('\n').filter((l) => l.trim() && !l.startsWith('#')).map((l) => {
+    const [rotulo, ela, texto] = l.split('\t');
+    return { rotulo, ela, texto };
+  });
 }
 
 /** Os conjuntos de avaliação: as frases reais e todos os cegos que existirem (cego, cego2, cego3...). */
@@ -105,6 +187,36 @@ function relatorio(rede, verErros = true) {
     console.log(`${nome.padEnd(12)} sintético ${pc(v)} de ${v.n} · ${ms.map(([n, x]) => `${n} ${x.ok}/${x.n} (${pc(x)})`).join(' · ')}`);
     if (verErros && nome === 'rede+antigo') for (const [n, x] of ms) if (x.erros.length) console.log(`erros em ${n}:\n${x.erros.join('\n')}`);
   }
+  // o contexto: a mesma mensagem, sem e com a última fala dela
+  const cc = frasesComContexto();
+  if (cc.length) {
+    const sem = medir((txt) => conjunto(txt), cc);
+    const com = { ok: 0, n: cc.length, erros: [] };
+    for (const { rotulo, ela, texto } of cc) {
+      const p = M.classificar(T.normalizar(texto, lx), antigo, rede, T.normalizar(ela, lx));
+      if (p.rotulo === rotulo) com.ok++;
+      else com.erros.push(`  ${rotulo} → ${p.rotulo} (${p.p.toFixed(2)})  "${ela}" → "${texto}"`);
+    }
+    console.log(`contexto     sem a fala dela ${sem.ok}/${sem.n} (${pc(sem)}) · com a fala dela ${com.ok}/${com.n} (${pc(com)})${rede.Lc ? '' : ' (esta rede não lê contexto)'}`);
+    if (verErros && com.erros.length) console.log(`erros no contexto:\n${com.erros.join('\n')}`);
+  }
+  // a continuação: sem nada, só com a fala dela, com a fala dela e a mensagem anterior
+  const sc = frasesDeSeguir();
+  if (sc.length) {
+    const n = (x) => (x ? T.normalizar(x, lx) : null);
+    const conta = (comEla, comAntes) => {
+      const r = { ok: 0, n: sc.length, erros: [] };
+      for (const { rotulo, antes, ela, texto } of sc) {
+        const p = M.classificar(T.normalizar(texto, lx), antigo, rede, comEla ? n(ela) : null, comAntes ? n(antes) : null);
+        if (p.rotulo === rotulo) r.ok++;
+        else r.erros.push(`  ${rotulo} → ${p.rotulo} (${p.p.toFixed(2)})  "${antes}" / "${ela.slice(0, 40)}" → "${texto}"`);
+      }
+      return r;
+    };
+    const [x0, x1, x2] = [conta(false, false), conta(true, false), conta(true, true)];
+    console.log(`continuação  sem nada ${x0.ok}/${x0.n} (${pc(x0)}) · com a fala dela ${x1.ok} (${pc(x1)}) · com a fala dela e a mensagem anterior ${x2.ok} (${pc(x2)})${rede.Lc > R.CTX_ELA ? '' : ' (esta rede não lê a mensagem anterior)'}`);
+    if (verErros && x2.erros.length) console.log(`erros na continuação:\n${x2.erros.join('\n')}`);
+  }
   if (antigo) {
     const f = (txt) => K.prever(antigo, T.normalizar(txt, lx));
     const ms = CONJUNTOS.map(([n, a]) => [n, medir(f, frases(a))]);
@@ -121,9 +233,47 @@ if (cmd === 'exportar') {
   if (!dir) throw new Error('diga a pasta: exportar <pasta>');
   mkdirSync(dir, { recursive: true });
   const L = opt('L', 32);
+  // contexto: 16 tokens da fala dela, o separador e 8 da mensagem anterior da pessoa
+  const Lc = opt('Lc', 25);
   const t0 = Date.now();
-  const trEx = C.gerarCorpus(opt('por', 2500), opt('semente', 1));
-  const tr = gravarBin(join(dir, 'treino.bin'), trEx, L);
+  const falas = falasDeContexto();
+  // o corpus (rótulo não depende de contexto): 35% com uma fala qualquer dela; mais os quadros de contexto
+  const doCofre = { doGrupo: (g) => falas.porGrupo.get(g) ?? [], soltas: falas.soltas.map((f) => f.t) };
+  // mensagens de abertura quaisquer, para servir de "mensagem anterior" sem relação
+  const antesPool = C.gerarCorpus(40, opt('semente', 1) + 13).map((e) => e.texto);
+  let ga = 991;
+  const ra = () => ((ga = (Math.imul(ga, 1103515245) + 12345) >>> 0) / 4294967296);
+  const antesQualquer = (e) => (ra() < 0.3 ? { ...e, antes: antesPool[Math.floor(ra() * antesPool.length)] } : e);
+  const ctxEx = GC.gerarContexto(opt('por-quadro', 1500), opt('semente', 1) + 7, 0.4, doCofre).map((e) => antesQualquer({ ...e, dep: true }));
+  // os pares escritos pelo modelo grande (contextualizar.mjs, conferidos pelo juiz): limpos e com ruído na resposta
+  const GERADO = join(dirname(fileURLToPath(import.meta.url)), 'contexto-gerado.tsv');
+  if (existsSync(GERADO) && !args.includes('--sem-gerado')) {
+    let g = 777;
+    const rg = () => ((g = (Math.imul(g, 1103515245) + 12345) >>> 0) / 4294967296);
+    const pares = readFileSync(GERADO, 'utf8').split('\n').map((l) => l.split('\t')).filter((c) => c.length >= 4 && rotulos.includes(c[0]));
+    const rep = opt('rep-gerado', 4);
+    for (const [rotulo, , ela, voce] of pares) for (let k = 0; k < rep; k++) ctxEx.push(antesQualquer({ rotulo, ctx: ela, texto: k === 0 ? voce : C.ruido(voce, rg, 0.4), dep: true }));
+    console.log(`${pares.length} pares de contexto do modelo grande (×${rep})`);
+  }
+  // as continuações (seguir.mjs, conferidas pelo juiz): a mensagem anterior, a fala dela e a nova
+  const SEGUIR = join(dirname(fileURLToPath(import.meta.url)), 'seguir-gerado.tsv');
+  if (existsSync(SEGUIR) && !args.includes('--sem-seguir')) {
+    let g = 4243;
+    const rg = () => ((g = (Math.imul(g, 1103515245) + 12345) >>> 0) / 4294967296);
+    const trios = readFileSync(SEGUIR, 'utf8').split('\n').map((l) => l.split('\t')).filter((c) => c.length >= 4 && rotulos.includes(c[0]));
+    const rep = opt('rep-seguir', 4);
+    for (const [rotulo, antes, ela, voce] of trios) {
+      for (let k = 0; k < rep; k++) {
+        const texto = k === 0 ? voce : C.ruido(voce, rg, 0.4);
+        // às vezes sem a fala dela (ela pode ter dito outra coisa no meio): a mensagem anterior sozinha já diz o assunto
+        ctxEx.push({ rotulo, antes: k === 0 ? C.ruido(antes, rg, 0.2) : antes, ctx: k === rep - 1 ? null : ela, texto, dep: true });
+      }
+    }
+    console.log(`${trios.length} continuações do modelo grande (×${rep})`);
+  }
+  const trEx = [...comContexto(C.gerarCorpus(opt('por', 2500), opt('semente', 1)), falas, opt('frac-ctx', 0.35), 4242, antesPool), ...ctxEx];
+  const tr = gravarBin(join(dir, 'treino.bin'), trEx, L, Lc);
+  console.log(`${ctxEx.length} exemplos de contexto (${GC.CONTEXTO.length} quadros, ${[...falas.porGrupo.values()].flat().length} falas reais dos grupos deles) · ${falas.soltas.length} falas dela como contexto qualquer`);
   // os textos, para o professor (rede.py --professor) calcular o significado de cada frase
   writeFileSync(join(dir, 'treino.txt'), trEx.map((e) => e.texto.replace(/\s+/g, ' ')).join('\n'));
   // frases naturais sem rótulo (ex.: o Tatoeba em português): só para a destilação
@@ -160,8 +310,10 @@ if (cmd === 'exportar') {
     console.log(`${pa.n} paráfrases (${base.length} × 2: limpa e com ruído)`);
   }
   const va = gravarBin(join(dir, 'val.bin'), C.gerarCorpus(60, 2), L);
+  // validação do contexto: quadros com outra semente (frases da gramática, não do teste cego)
+  gravarBin(join(dir, 'valctx.bin'), comAntesFixo(GC.gerarContexto(40, 99)).map((e) => ({ ...e, dep: true })), L, Lc);
   const re = gravarBin(join(dir, 'reais.bin'), frases('anima-intencoes.txt'), L);
-  writeFileSync(join(dir, 'meta.json'), JSON.stringify({ rotulos, buckets: BUCKETS, L }, null, 1));
+  writeFileSync(join(dir, 'meta.json'), JSON.stringify({ rotulos, buckets: BUCKETS, L, Lc }, null, 1));
   console.log(`exportado em ${dir} (${((Date.now() - t0) / 1000).toFixed(0)} s): ${tr.n} de treino (${tr.tokens} tokens), ${va.n} de validação, ${re.n} frases reais, ${rotulos.length} intenções`);
 } else if (cmd === 'empacotar') {
   const dir = args[1];
@@ -175,13 +327,15 @@ if (cmd === 'exportar') {
   const lx = M.lexicoBase();
   let pior = 0;
   const val = C.gerarCorpus(60, 2);
-  for (const { i, z } of par) {
-    const texto = val[i].texto;
-    const zt = R.logitsDaRede(rede, T.normalizar(texto, lx)).z;
+  const valctx = comAntesFixo(GC.gerarContexto(40, 99));
+  for (const { i, z, ctx } of par) {
+    const e = ctx ? valctx[i] : val[i];
+    const zt = R.logitsDaRede(rede, T.normalizar(e.texto, lx), ctx ? T.normalizar(e.ctx, lx) : null, ctx && e.antes && rede.Lc > R.CTX_ELA ? T.normalizar(e.antes, lx) : null).z;
     for (let i = 0; i < z.length; i++) pior = Math.max(pior, Math.abs(z[i] - zt[i]));
   }
   console.log(`paridade PyTorch × TypeScript: maior diferença nos logits ${pior.toExponential(2)} (${par.length} frases)`);
   if (pior > 0.05) throw new Error('a inferência em TypeScript não bate com o treino');
+  if (args.includes('--seco')) process.exit(0); // só confere a paridade, não grava
   const chunks = b64.match(/.{1,160}/g) ?? [];
   writeFileSync(DAT, `/* A rede neural da Ânima (gerada por scripts/anima-cerebro/rede.mjs; não edite à mão). */
 // prettier-ignore
@@ -189,7 +343,7 @@ export const REDE_DAT: string = [
 ${chunks.map((c) => `  ${JSON.stringify(c)},`).join('\n')}
 ].join('');
 `);
-  console.log(`gravado ${DAT} (${(b64.length / 1024).toFixed(0)} KB em base64; ${rede.emb.idx.length} linhas, d=${rede.d}, ${rede.camadas.length} camadas, ${rede.rotulos.length} intenções, T=${rede.T})`);
+  console.log(`gravado ${DAT} (${(b64.length / 1024).toFixed(0)} KB em base64; ${rede.emb.idx.length} linhas, d=${rede.d}, ${rede.camadas.length} camadas, ${rede.rotulos.length} intenções, T=${rede.T}, contexto ${rede.Lc} tokens)`);
   M.usarRede(rede);
   relatorio(rede);
 } else if (cmd === 'avaliar') {

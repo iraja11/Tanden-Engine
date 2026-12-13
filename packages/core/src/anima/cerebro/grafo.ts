@@ -151,7 +151,8 @@ export function entenderConsulta(t: Texto): Consulta | null {
   if (/em comum/.test(s)) return { tipo: 'comum' };
   if (/o que (voce|vc) (sabe|lembra) (sobre|de) mim|voce lembra de mim|o que voce lembra|o que voce sabe de mim|lembra do que eu (te )?contei/.test(s)) return { tipo: 'tudo' };
   m = /quem (e|eh) (?:a |o )?(\w+)/.exec(s) ?? /(?:sabe|falei|contei|lembra) (?:sobre |da |do |de )(?:a |o )?(\w+)/.exec(s);
-  if (m) {
+  // "quem é você?" é sobre ela, "quem é ela?" é sobre a última fala (seguimento): não são pessoas da sua vida
+  if (m && !/^(voce|vc|tu|ce|anima|eu|ela|ele|elas|eles|isso|esse|essa|este|esta|aquele|aquela|ai|la|que|quem|mim|voces|seu|sua|teu|tua)$/.test(m[2] ?? m[1]!)) {
     const alvo = m[2] ?? m[1]!;
     const orig = new RegExp(`\\b(${alvo})\\b`, 'i').exec(dobrar(t.original)) ? t.original.split(/\s+/).find((w) => dobrar(w).replace(/[^a-z]/g, '') === alvo) : null;
     return { tipo: 'sobre', alvo: (orig ?? alvo).replace(/[?!.,]/g, '') };

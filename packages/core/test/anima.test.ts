@@ -59,7 +59,11 @@ describe('ânima: cofre', () => {
       // diálogo e capacidades
       'dito', 'pergunta', 'espelho', 'conversao', 'ano', 'anos', 'mes', 'faltam', 'passados', 'semanas',
       // o contrato, o tributo e a trava
-      'devo', 'obediencia', 'castigo', 'qtd', 'divida', 'motivo', 'tarefa', 'feitas']);
+      'devo', 'obediencia', 'castigo', 'qtd', 'divida', 'motivo', 'tarefa', 'feitas',
+      // atividades juntos e a ausência (recados com o app fechado)
+      'letra', 'dica', 'chute', 'casa', 'n', 'lo', 'hi', 'tentativas', 'segundos', 'rodadas', 'lista', 'palavra', 'titulo', 'hora', 'jogo', 'tempo',
+      // cálculo falado (integral, derivada, limite) e o favorito da pessoa
+      'v', 'a', 'b', 'ponto', 'tema']);
     const gestos = new Set<string>(GESTOS);
     for (const [g, ls] of Object.entries(banco().falas)) {
       expect(ls.length, g).toBeGreaterThan(0);

@@ -1,9 +1,12 @@
 # O cérebro da Ânima
 
 Como ela entende o que você digita, decide se faz o que você pediu e age no
-app. Tudo roda no aparelho, sem rede, em milissegundos. O modelo de linguagem
-local (Ollama) continua opcional: quando ligado, ele só reescreve as falas de
-conversa; ordens, decisões, memória e limites são sempre do cérebro.
+app. Tudo roda no aparelho, sem rede, em milissegundos. O modelo de linguagem é
+opcional (a **voz no aparelho**, pelo llama.cpp, ou o Ollama no PC): quando
+ligado, ele só reescreve as falas de conversa; ordens, decisões, memória e
+limites são sempre do cérebro. A voz, as atividades juntos (forca, jogo da
+velha, história a quatro mãos…) e os recados com o app fechado estão em
+[anima-voz.md](anima-voz.md).
 
 O código mora em `packages/core/src/anima/cerebro/` (núcleo, puro e testado) e
 a parte que executa no app em `apps/tanden/src/lib/anima/anima.svelte.ts`.
@@ -14,9 +17,11 @@ a parte que executa no app em `apps/tanden/src/lib/anima/anima.svelte.ts`.
 
 ```
 texto → CRISE? (regra fixa, sempre na mensagem inteira)
+      → ATIVIDADE? (jogo aberto e a mensagem é jogada, pedido de jogo, "revanche") → a atividade responde
       → várias intenções? ("oi! me lembra de X") → cada oração pensada em ordem
       → normalizar → memória de trabalho (o turno entra no diálogo) → pendência da conversa?
-      → intenção (rede neural + modelo antigo + regras deterministas + sentimento + assunto da conversa)
+      → intenção (rede neural, que lê também a última fala dela + modelo antigo + regras deterministas
+        + sentimento + assunto da conversa)
       → leitura: o palpite se sustenta na frase? (ordem sem pedido, assunto sem palavra do assunto,
         menos de 20% de certeza) → senão, a próxima intenção que se sustenta, ou ela escuta
       → seguimento: "ela quem?", "e você?", "mais uma", "sim" à pergunta dela, "eu nunca disse isso"
@@ -52,7 +57,8 @@ use "Ânima: mostrar o último pensamento" na paleta) para ver o raciocínio:
 | `giria.ts` | Gíria e expressão brasileira por intenção ("tô pregado", "bateu a larica", "levei um toco", "tô uma fera", "paguei mico"). A rede entende a *forma* de qualquer palavra, mas só aprende o *sentido* das que aparecem num exemplo rotulado: é aqui que ela aprende. |
 | `vocabulario.dat.ts` | ~49 mil palavras reais do português (legendas do OpenSubtitles via FrequencyWords, MIT; e Tatoeba) que o corretor **não** conserta. Sem isso, "pregado" virava "pesado" e "fossa" virava "fosse" antes de chegar na rede. Gerado por `scripts/anima-cerebro/vocabulario.mjs`. |
 | `classificador.ts` | O classificador de intenções: embedding bag de palavras, pares, pedaços de 3–4 letras e marcas (hash em 2¹⁸), camada oculta opcional, softmax com temperatura calibrada. Treino SGD, corte das linhas fracas com retreino, **quantização de produto** (32 floats → 8 bytes por linha) e índices em varint. O modelo inteiro tem ~270 KB. |
-| `corpus.ts` | A gramática que gera o treino (`(a\|b)`, `[opcional]`, `{slot}`) e o gerador de ruído (gíria, erro de digitação por teclado, sem acento, vocativo, "pfv", palavrão, emoji). as intenções antigas (com os `papo.*` de `papo.ts` e o diálogo de `gramatica-dialogo.ts`, 166 ao todo, com `contrato.ver` e `contrato.pagar` do [contrato](anima-dona.md) e `capricho.pedir`, `capricho.ver` e `capricho.feito` dos [caprichos](anima-caprichos.md)), incluindo o bate-papo (`comovai`, `estoubem`, `comofoi`, `presenca`, `etu`, `humordela`, `concorda`, `espanto`, `risada`, `contamais`, `opiniaogeral`, `desabafo`, `capacidades`, `jogar`, `surpresa`, `perguntame`). Cada uma responde com o grupo `conversa.<intenção>` do cofre de falas. |
+| `corpus.ts` | A gramática que gera o treino (`(a\|b)`, `[opcional]`, `{slot}`) e o gerador de ruído (gíria, erro de digitação por teclado, sem acento, vocativo, "pfv", palavrão, emoji). as intenções antigas (com os `papo.*` de `papo.ts` e o diálogo de `gramatica-dialogo.ts`, 168 ao todo, com `contrato.ver` e `contrato.pagar` do [contrato](anima-dona.md) e `capricho.pedir`, `capricho.ver` e `capricho.feito` dos [caprichos](anima-caprichos.md)), incluindo o bate-papo (`comovai`, `estoubem`, `comofoi`, `presenca`, `etu`, `humordela`, `concorda`, `espanto`, `risada`, `contamais`, `opiniaogeral`, `desabafo`, `capacidades`, `jogar`, `surpresa`, `perguntame`). Cada uma responde com o grupo `conversa.<intenção>` do cofre de falas. |
+| `gramatica-contexto.ts` | **O contexto**: ~40 quadros com o que ela disse antes e, por intenção, as respostas que ali querem dizer aquilo ("prova" depois de "você me ama?"). Cada quadro aponta os grupos do cofre cujas falas reais vêm antes da resposta. Só a rede usa. Ver *A rede lê a conversa*, abaixo. |
 | `modelo.ts` / `modelo.dat.ts` | O léxico do corretor (gramática + todas as palavras do cofre) e o modelo treinado, carregados sob demanda. |
 | `entidades.ts` | Recorte do pedido (tira verbos, vocativos e cauda), notas por semelhança (igualdade, palavras com radical e erro, trigramas) com detecção de ambiguidade, duração, dados, telas, tema e casamento com **qualquer comando da paleta** (peso por raridade, IDF). |
 | `semantica.ts` | O que o pedido significa: estudo, encontro (com a pessoa e se é suspeita), saúde, trabalho, exercício, família, IA rival… |
@@ -121,7 +127,12 @@ o seguimento resolve *sobre o quê*, olhando o que ela acabou de dizer:
 | "por quê?" depois de uma opinião dela | o porquê | `<grupo>.porque` → `porque.dela` |
 | "que legal", "que estranho", "nunca vi esse", "já vi", "vou assistir" | reação ao que ela acabou de dizer | `<grupo>.<positiva\|negativa\|desconhece\|conhece\|vai>` → `reacao.<tipo>` |
 | "qual o seu favorito?" (sem dizer de quê) | o tema vem da fala dela ou da sua mensagem anterior ("filme de terror" → filme) | `dela.<tema>` |
-| "calabresa" depois de "vou pedir uma pizza" | resposta curta que continua o assunto (até 3 palavras, 4 min) | `curto.<intenção anterior>` → `curto` (com `{coisa}`) |
+| "calabresa" depois de "vou pedir uma pizza" | resposta curta que continua o assunto (até 3 palavras, 4 min) | `curto.<intenção anterior>` → `curto` (com `{coisa}`); depois de sentimento, `curto.ruim` ("nada demais" depois de "to triste") ou `curto.bom`, nunca o genérico de escolha |
+| "construí uma casa" depois de "to jogando minecraft" | frase que não é intenção nenhuma (eco/fato, ou palpite derrubado pela leitura), até 3 min depois de um assunto: o assunto seguindo | `seguindo.<assunto>` → espelho → `conversa.segue` (ela acompanha; não abre o assunto de novo) |
+| "e o meu?" depois de ela dizer o filme favorito dela | o favorito da pessoa, no mesmo tema: ela não chuta, pergunta | `favorito.seu.<tema>` → `favorito.seu` |
+| "essa foi ruim", "boa essa" depois de uma piada dela | reação à piada | `conversa.piada.negativa` / `.positiva` |
+
+Pergunta de volta não é correção nem sim/não: "você não lembra que eu gosto de café?" a "ainda gosta de café?" não apaga nada (só com a rede a 60% ou mais em `corrige`).
 
 `corrige` sem alvo só vira "eu me confundi" quando ela acabou de afirmar um fato
 sobre você ou a mensagem acusa ("você disse", "entendeu errado"); senão a rede
@@ -135,7 +146,7 @@ recusa continua sendo a explicação da decisão. Quando a rede hesita (menos de
 6 minutos, entre as três intenções mais prováveis), o assunto segura a
 intenção.
 
-**A leitura (`leitura.ts`).** A rede sempre escolhe *alguma* das 166 intenções,
+**A leitura (`leitura.ts`).** A rede sempre escolhe *alguma* das 169 intenções,
 mesmo quando a frase não é nenhuma delas; era daí que vinham as respostas "nada
 a ver". Agora cada palpite tem de se sustentar na frase:
 
@@ -164,6 +175,15 @@ sustenta dá lugar à próxima intenção (≥ 15%) que se sustenta; sem nenhuma
 peguei tudo"). Frase de 4+ palavras sem grupo também prefere `conversa.escuta`
 ao eco de palavra ("vou guardar a palavra X").
 
+Com a rede lendo a conversa, a leitura ganhou três regras: **continuar no
+assunto** da conversa não precisa da palavra do assunto ("é elden ring" depois
+de falar do jogo); quando a **fala dela mudou a leitura** (≥ 30%), a palavra
+do assunto pode estar na fala dela; e `desfazer` é ordem como as `cmd.*`
+("piorou" não é "desfaz isso"). O cardápio de jogos (`jogar`) abaixo de 50% só
+abre com convite ("bora", "jogar", "brincar"). Algumas palavras-núcleo que a
+contagem descarta por serem comuns ("jogo", "sexta", "boba") voltam como
+âncora do próprio assunto (`NUCLEO` em `leitura.ts`).
+
 Ela também não emenda pergunta aleatória ("posso saber seu nome?") quando você
 fez uma pergunta, e "sobre o trabalho" não vira o nome "Sobre"; com ela
 esperando o nome, uma ou duas palavras com inicial maiúscula são o nome (a rede
@@ -173,6 +193,40 @@ Nos conjuntos rotulados (~850 frases), essas regras não derrubam nenhum acerto
 da rede (`test/anima-leitura.test.ts` confere). Os erros que sobram são da rede
 com certeza alta ("já morri umas 30 vezes" → saudade 74%): esses pedem exemplo
 rotulado na gramática, como as gírias.
+
+**A fala que cabe (`pertinencia.ts`).** Muitas linhas de um grupo abrem
+supondo uma situação: "doente? leva no veterinário.", "internado? me conta
+como tá.", "filhote novo?!", "zerou? parabéns.". Sorteadas para "meu cachorro
+morreu" ou "minha mãe fez lasanha", pareciam respostas de quem não leu. Agora,
+quando ela responde a uma mensagem, a linha cujo fragmento de abertura (até 4
+palavras antes de "?", "!" ou "...") tem palavra de conteúdo só sai se essa
+palavra aparece (pelo começo: "internada" casa com "internado?") na mensagem ou
+na anterior; se nenhuma linha do grupo sobra, vale o sorteio de sempre. São
+~1.000 das ~7.200 linhas. O vetor de significado da rede pequena não serviu
+para isso: "internado?" ficava no meio da lista para "minha avó tá internada".
+
+**Cálculo falado (`calculo.ts`).** Integral, derivada e limite em português,
+com a conta feita pelo calc do núcleo (o mesmo das folhas):
+
+| você | ela |
+| --- | --- |
+| "qual a integral de x²?" | x³/3 + C |
+| "e de 0 a 3?" | 9 (a área) |
+| "e a derivada?" | 2x (da mesma função) |
+| "integral de 0 a pi de sen x" | 2 |
+| "integra x ao quadrado mais 3x de 0 a 1" | 11/6 (1,8333) |
+| "derivada de x³" → "e em x = 2?" | 12 |
+| "limite de sen x / x quando x tende a 0" | 1 |
+| "eu como pão integral", "trabalho em tempo integral" | não é conta |
+
+A função da última conta fica na fala dela (`ref`: `calc_op`, `calc_f`), e
+até 5 minutos depois "e a integral?", "e de 0 a 2?", "e de cos x?", "deriva de
+novo" continuam dela. Palavra que não é função conhecida nem a variável ("integral
+de amor") não vira símbolo: ela pede a função. O resultado volta escrito como se
+lê (x³/3, ln|x|, fração exata quando é pequena).
+
+**Luto.** "meu cachorro morreu" caía em `papo.pet` ("conta mais! eu adoro
+bicho"). Agora é `papo.luto`, com falas sem ciúme nem piada.
 
 **Várias intenções numa mensagem.** "oi ânima! tô cansado, me lembra de beber
 água às 22h" é cortada em orações (`segmentar`: pontuação, vírgula, "e me",
@@ -201,6 +255,67 @@ palavra-chave solta. Os dois têm de conhecer as mesmas intenções (senão vale
 a rede). Enquanto a rede não carregou (o primeiro segundo do app), vale só o
 antigo.
 
+**A rede lê a conversa.** A mesma mensagem muda de sentido conforme o que ela
+acabou de dizer: "prova" depois de "você me ama?" é pedir prova de amor; depois
+de "o que você tem amanhã?" é a prova da faculdade. "piorou" depois de "e a
+gripe?" é doença; depois de "e o seu pai?" é família. Por isso a rede recebe,
+junto com a sua mensagem, a última fala dela (`ultimoDela`, até 15 minutos):
+
+- os últimos 16 tokens da fala dela entram depois dos da mensagem, com uma
+  tabela de posições própria (`posc`), que também diz "isto é dela";
+- a atenção vê as duas; a média do fim (o *pool*) é só da mensagem. Sem fala
+  dela, a conta é idêntica à de antes;
+- no conjunto, o modelo antigo (que não vê contexto) perde peso na medida em que
+  a fala dela mudou a resposta da rede (`1 − Σ min(p_com, p_sem)`): se ela mudou
+  tudo, decide a rede;
+- o traço mostra quando a fala dela pesou: `a fala dela ("você me ama?") mudou 98% da leitura`;
+- **a sua mensagem anterior também entra** (`ultimaMinha`, até 10 minutos):
+  depois da fala dela vem um separador (`s:sep`) e até 8 tokens da mensagem
+  de antes, marcados com o traço `s:antes` (`Lc` = 16 + 1 + 8 = 25). "ele
+  tinha 12 anos" depois de "meu cachorro morreu" → "vem cá..." é luto; a
+  mesma frase depois de "meu irmão fez aniversário" é família. Rede antiga
+  com `Lc` = 16 ignora o anterior.
+
+O treino vem de `gramatica-contexto.ts`: ~40 quadros (resultado de prova,
+entrevista, o dia, amor e dúvida, ciúme, a festa, sumir, sim/não às ofertas
+dela, doença, família, filme, jogo...), cada um com as falas dela e, por
+intenção, as respostas que naquele contexto querem dizer aquilo. Três cuidados
+que fizeram diferença:
+
+- **falas reais do cofre como contexto relevante.** Cada quadro diz de quais
+  grupos do cofre vêm as falas que costumam vir antes daquela resposta
+  (`grupos: ['dela.meama', 'papo.gostademim']`), e parte das falas ganha uma
+  fala qualquer antes da pergunta ("resposta. pergunta?"). Na primeira versão
+  só os modelos curtos eram contexto relevante e as falas reais só apareciam
+  como contexto sem relação: a rede aprendeu que fala real se ignora, e
+  "prova" depois da fala de verdade ("amo. com todo o processador. com a
+  memória inteira...") continuava "conquistei";
+- **contexto sem relação também.** 35% do corpus ganha uma fala qualquer dela
+  (real ou modelo de outro quadro) sem mudar o rótulo: "abre a nota de
+  receitas" continua ordem depois de qualquer coisa. Resposta curta ("sério?")
+  nunca ganha fala dos grupos dos quadros, onde ela mudaria o sentido;
+- **o professor não ensina o que depende do contexto.** "prova" com rótulo de
+  `papo.gostademim` não é o significado da palavra "prova": essas frases ficam
+  fora da perda do professor e do centro das intenções.
+
+O teste cego (`fixtures/anima-contexto-cego.txt`, 69 pares `rótulo · fala
+dela · sua mensagem`) foi escrito antes dos quadros e nunca usado para
+ajustá-los (os quatro primeiros são da sonda e servem de regressão).
+`test/anima-contexto.test.ts` confere o comportamento.
+
+**Fora do repertório.** A rede sempre escolhe *alguma* intenção. Frase natural
+longe de todas (no espaço do professor, semelhança abaixo de `--fora 0.50` com
+o centro mais perto: fatos de enciclopédia, perguntas sobre o mundo) vira
+exemplo de `eco` (~5 mil frases do Tatoeba; amostra em `<pasta>/fora.txt`).
+Acima de 0,52 já aparecem assuntos de verdade ("a Itália venceu nos
+pênaltis"), então o limiar fica baixo. O resto do "não entendi" é da leitura
+(*A conversa*, acima).
+
+**Pseudo-rótulo com cuidado.** O centro de `papo.outra` (outra menina) no
+espaço do professor é largo: puxava toda frase com "ela" ("ela é a minha
+filha", "minha irmã se porta como uma dama") e ela teria ciúme da mãe.
+`--sem-pseudo` (padrão `papo.outra`) tira essas intenções do pseudo-rótulo.
+
 Treinar (precisa do PyTorch; na RTX 4060 leva uns 10 minutos):
 
 ```bash
@@ -217,7 +332,7 @@ node scripts/anima-cerebro/vocabulario.mjs pt_br_50k.txt /tmp/por.tsv
 node scripts/anima-cerebro/rede.mjs exportar /tmp/anima-rede --por 2500 --extra /tmp/por.tsv --extra-max 450000
 scripts/anima-cerebro/.venv/bin/python scripts/anima-cerebro/rede.py /tmp/anima-rede \
   --professor BAAI/bge-m3 --pseudo 0.75 --margem 0.04 --limiar-para 0.55 --margem-para 0.02 \
-  --d 192 --camadas 4 --cabecas 6 --ffn 384 --corte 250000
+  --d 192 --camadas 4 --cabecas 6 --ffn 384 --corte 250000 --fora 0.50
 node scripts/anima-cerebro/rede.mjs empacotar /tmp/anima-rede
 node scripts/anima-cerebro/treinar.mjs treinar --corte 30000 --parafrases /tmp/anima-rede/para-aprovadas.tsv   # o modelo antigo, com as mesmas intenções
 ```
@@ -233,11 +348,49 @@ node scripts/anima-cerebro/parafrasear.mjs --rodadas 3 --por 25 --paralelo 3   #
 ```
 
 O resultado vai para `scripts/anima-cerebro/parafrases.tsv`, que o `exportar` e
-o `treinar.mjs` usam sozinhos (`--sem-parafrases` desliga). O modelo grande erra
-o rótulo às vezes; o `rede.py` só aceita a paráfrase se ela fica perto do centro
-da própria intenção no espaço do professor (`--limiar-para`, `--margem-para`).
-As recusadas vão para `<pasta>/para-descartadas.txt`.
+o `treinar.mjs` usam sozinhos (`--sem-parafrases` desliga). Para somar as
+frases de um modelo novo às antigas, `--forcar` gera as rodadas mesmo para
+intenção que já tem frases. Comparados no PC (RTX 4060, um modelo por vez): o
+**Gemma 4 abliterated** (`huihui_ai/gemma-4-abliterated`, 8B) escreve o melhor
+português coloquial; o Mistral-Nemo 12B (RPMax) degenerou em letras soltas, e o
+Qwen 27B (17 GB) não cabe junto na VRAM e na RAM livre.
+
+```bash
+node scripts/anima-cerebro/parafrasear.mjs --modelo huihui_ai/gemma-4-abliterated --rodadas 2 --por 20 --forcar
 ```
+
+**Pares de contexto de um modelo grande.** `contextualizar.mjs` faz o mesmo
+para os quadros de contexto: para cada quadro e intenção, o modelo recebe falas
+dela de exemplo, as respostas daquela intenção e as das outras do quadro, e
+escreve pares novos (fala dela → resposta curta). Um segundo pedido ao mesmo
+modelo faz de **juiz**: para cada par, qual intenção do quadro a resposta quer
+dizer, ou nenhuma; fica só o par em que ele concorda (sem o juiz, "é a minha
+irmã" entrava como ciúme de outra). Vai para `contexto-gerado.tsv`, que o
+`exportar` junta aos quadros (`--rep-gerado 4`, `--sem-gerado` desliga). O
+modelo nunca vê o teste cego; o script descarta par cuja resposta seja
+idêntica à de uma frase dele.
+
+```bash
+node scripts/anima-cerebro/contextualizar.mjs --modelo huihui_ai/gemma-4-abliterated --rodadas 2 --por 12
+```
+
+**Continuações de um modelo grande.** `seguir.mjs` escreve as mensagens que só
+se entendem com a anterior. Para cada assunto que a pessoa continua por várias
+mensagens (`papo.*` de dia a dia, sentimentos, trabalho, treino...), a abertura
+sai da gramática e a resposta dela, do cofre (uma linha que caiba, pela
+`pertinencia.ts`); o modelo escreve continuações curtas que não repetem a
+palavra do assunto ("agora tá escondido embaixo da cama" depois de "meu gato
+derrubou o vaso"), e o mesmo modelo, como juiz, fica só com as que continuam o
+assunto. Vai para `seguir-gerado.tsv` (hoje ~4500 linhas, ~20% recusadas pelo juiz; `--rep-seguir 4`, `--sem-seguir` desliga). Um assunto com poucas linhas ganha mais com `--so <rótulos> --rodadas 12`: o script só pede para quem tem menos de `rodadas × por ÷ 2`.
+
+```bash
+node scripts/anima-cerebro/seguir.mjs --rodadas 3 --por 10 --paralelo 3
+```
+
+O modelo grande erra o rótulo às vezes; o `rede.py` só aceita a paráfrase se
+ela fica perto do centro da própria intenção no espaço do professor
+(`--limiar-para`, `--margem-para`). As recusadas vão para
+`<pasta>/para-descartadas.txt`.
 
 **Destilação (`--professor`).** A gramática ensina as intenções, mas só com as
 palavras que ela tem. Para entender o resto, um modelo de frases multilíngue
@@ -264,8 +417,11 @@ nunca foi usado para ajustar gramática. O **cego5** (128 frases) foi escrito
 antes dos 15 assuntos de papo novos (`papo.pes`, `papo.suor`, `papo.pet`,
 `papo.familia`...) e antes de mexer nas gramáticas antigas: 48 frases de
 intenções antigas e 80 dos assuntos novos, que nenhum modelo anterior conhecia.
-Ele não cobre o contrato nem os caprichos. É o número honesto de hoje. Quando ele também for gasto, escreva um cego6 antes de mexer (o
-`avaliar` acha sozinho `-cego6.txt`, `-cego7.txt`...).
+Ele não cobre o contrato nem os caprichos. O **cego6** (36 frases) foi escrito
+antes de `papo.outra`, `papo.sumir`, da gramática de contexto e do `--fora`,
+e é o número honesto de hoje (as frases marcadas "(sonda)" são regressão).
+Quando ele também for gasto, escreva um cego7 antes de mexer (o `avaliar` acha
+sozinho `-cego7.txt`, `-cego8.txt`...).
 
 O `rede.py` treina, corta as linhas fracas (`--corte`; com 250 mil fica com todas), quantiza por
 produto e reaprende por cima, passa as matrizes para int8, calibra a
@@ -284,7 +440,29 @@ antigo nas frases reais e nos dois cegos, e o tempo por mensagem. Hoje:
 | rede + antigo, professor mpnet, sem paráfrases | 98,9% | 95,4% | 94,6% | 99,0% | 90,8% | — |
 | rede + antigo, professor mpnet, com paráfrases | 98,5% | 97,2% | 95,7% | 100% | 90,8% | — |
 | rede + antigo, BGE-M3 + paráfrases, 146 intenções | 98,5% | 97,2% | 92,5% | 99,0% | 92,0% | 35,9% |
-| **rede + antigo (o app): 166 intenções, paráfrases novas** | **98,5%** | **98,1%** | **91,4%** | **100%** | **90,8%** | **96,1%** |
+| rede + antigo: 166 intenções, paráfrases novas | 98,5% | 98,1% | 91,4% | 100% | 90,8% | 96,1% |
+| rede + antigo: 168 intenções, lê a fala dela, `--fora` | 98,1% | 97,2% | 93,5% | 100% | 92,0% | 96,1% |
+| **rede + antigo (o app): 169 intenções, lê a fala dela e a sua mensagem anterior, continuações do `seguir.mjs`** | **98,5%** | **98,1%** | **92,5%** | **100%** | **90,8%** | **97,7%** |
+
+**Continuação** (`fixtures/anima-seguir-cego.txt`, 50 casos `rótulo · sua
+mensagem anterior · fala dela · sua mensagem`, escrito antes do `seguir.mjs` e
+nunca usado para ajustá-lo): a rede sozinha acerta 12 sem nada, 28 com a fala
+dela e **37 (74%) com a fala e a mensagem anterior**. Na conversa inteira (o
+cérebro, com a fala que ela escolhe de verdade e as regras do assunto
+seguindo), **38 de 50**. O contexto de 69 pares foi a **95,7%** (66). Os erros
+que sobram são de rede confiante em assunto vizinho ("perdemos de 3 a 0" →
+fracasso, "fizemos um bolo" → cozinhar) e de frase que serve aos dois.
+
+No teste cego de contexto (69 pares), a rede anterior (que não lia a
+conversa e não conhecia `papo.outra` nem `papo.sumir`) acertava 37; a atual
+acerta 52 sem a fala dela e **60 com ela (87,0%)**. No **cego6**
+(36 frases, escrito antes de `papo.outra`, `papo.sumir`, do contexto e do
+`--fora`; as frases da sonda ali são regressão), 25 de 36: os erros são
+`papo.outra` sem pista ("ela era muito gata" → pet), "fim de semana offline" →
+`papo.fds` e eco com palavra de outro assunto ("pintou a casa" → desenho). Entre
+duas versões treinadas com dados quase iguais, o cego6 variou 4 frases: com 36
+frases, olhe a tendência, não o número. A inferência ficou em ~18–26 ms por
+mensagem longa (com contexto, a rede roda duas vezes: com e sem a fala dela).
 
 No cego5, o modelo anterior acertava 46 das 48 frases de intenções antigas e
 nenhuma das 80 dos assuntos novos (ele não os conhecia). O atual acerta 123 de 128. O cego4

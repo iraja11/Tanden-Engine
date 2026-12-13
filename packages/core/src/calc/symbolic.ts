@@ -479,7 +479,10 @@ export function expandSymbolic(node: MathNode, ctx: Ctx, keep: Set<string>): Exp
 /** Escopo filho: a variável local por cima do escopo de quem chamou. */
 class Overlay {
   private local = new Map<string, unknown>();
-  constructor(private parent: { get(k: string): unknown; has(k: string): boolean; keys(): Iterable<string> }) {}
+  private parent: { get(k: string): unknown; has(k: string): boolean; keys(): Iterable<string> };
+  constructor(parent: { get(k: string): unknown; has(k: string): boolean; keys(): Iterable<string> }) {
+    this.parent = parent;
+  }
   get(k: string) { return this.local.has(k) ? this.local.get(k) : this.parent.get(k); }
   has(k: string) { return this.local.has(k) || this.parent.has(k); }
   set(k: string, v: unknown) { this.local.set(k, v); return this; }

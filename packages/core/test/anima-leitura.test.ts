@@ -7,7 +7,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { cerebro, novoEstado, sorteio, type AnimaState } from '../src/index';
-import { deAssunto, ordemSemPedido, pede, perguntaDeSaber, relata, temAncora } from '../src/anima/cerebro/leitura';
+import { deAssunto, opiniao, ordemSemPedido, pede, perguntaDeSaber, relata, temAncora } from '../src/anima/cerebro/leitura';
 import { classificar, lexicoBase } from '../src/anima/cerebro/modelo';
 
 const { pensar, normalizar, prepararRede } = cerebro;
@@ -52,6 +52,15 @@ describe('leitura: pedido e relato', () => {
     expect(ordemSemPedido('cmd.agua', tx('acabei de tomar água'), 0.9)).toBe(false);
     expect(ordemSemPedido('cmd.calar', tx('calma'), 1)).toBe(true);
     expect(ordemSemPedido('cmd.calar', tx('fica quieta um pouco'), 0.9)).toBe(false);
+  });
+
+  it('pergunta de opinião não é ordem ("você acha que dá pra voltar no tempo?")', () => {
+    for (const m of ['você acha que dá pra voltar no tempo?', 'será que existe vida em marte?', 'e se a gente treinar junto?', 'é possível apagar uma memória?'])
+      expect(opiniao(tx(m)), m).toBe(true);
+    expect(ordemSemPedido('cmd.voltar', tx('você acha que dá pra voltar no tempo?'), 0.95)).toBe(true);
+    expect(opiniao(tx('volta pra tela inicial'))).toBe(false);
+    // "são 40 exercícios" conta, não manda treinar
+    expect(relata(tx('são 40 exercícios'))).toBe(true);
   });
 });
 
@@ -113,10 +122,12 @@ describe('leitura: conversas que antes saíam "nada a ver"', () => {
 
   it('compromisso contado vira oferta (botão), não ação', () => {
     const [r] = conversa(['meu amigo me chamou pra jogar valorant mas eu tenho prova sexta']);
-    expect(r!.fala?.opcoes?.[0]?.resposta).toMatch(/^coloca na agenda: /);
+    expect(r!.acao).toBeNull();
+    const resposta = r!.fala?.opcoes?.[0]?.resposta ?? '';
+    expect(resposta).toMatch(/^(coloca na agenda|me lembra): /);
     // e o botão funciona: é um pedido de verdade
-    const [, r2] = conversa(['oi', r!.fala!.opcoes![0]!.resposta!]);
-    expect(r2!.intencao).toBe('cmd.agenda');
+    const [, r2] = conversa(['oi', resposta]);
+    expect(r2!.intencao).toBe(resposta.startsWith('coloca') ? 'cmd.agenda' : 'cmd.lembrete');
   });
 
   it('"calma, ..." não manda ela calar a boca', () => {
@@ -126,10 +137,18 @@ describe('leitura: conversas que antes saíam "nada a ver"', () => {
   });
 
   it('assunto sem palavra do assunto: escuta em vez de chutar', () => {
+    // "pintou" puxa a rede para desenho (75%), mas a frase não é sobre desenho
+    const [r] = conversa(['minha vizinha pintou a casa de amarelo']);
+    expect(r!.intencao).not.toBe('papo.desenho');
+    expect(r!.fala?.id).toMatch(/^conversa\.(escuta|espelho|eco)/);
+  });
+
+  it('o assunto que vem da fala dela não precisa de palavra do assunto', () => {
+    // antes da rede ler a conversa, "o final é muito doido" era trânsito (68%) e ela só escutava
     const rs = conversa(['assisti interestelar ontem', 'o final é muito doido']);
     expect(rs[0]!.intencao).toBe('papo.filme');
-    expect(rs[1]!.intencao).not.toBe('papo.transito');
-    expect(rs[1]!.fala?.id).toMatch(/^conversa\.(escuta|espelho|eco)/);
+    expect(rs[1]!.intencao).toBe('papo.filme');
+    expect(rs[1]!.traco.some((l) => l.startsWith('a fala dela'))).toBe(true);
   });
 
   it('"fiquei 2 horas esperando" não diz a hora; "faz uma semana" não repete ordem', () => {

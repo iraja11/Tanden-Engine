@@ -19,7 +19,7 @@
  *   pergunta sobre o mundo, que ela não sabe responder (e não deve fingir).
  */
 import { GRAMATICA } from './corpus';
-import { normalizar, radical, type Texto } from './texto';
+import { dobrar, normalizar, radical, type Texto } from './texto';
 
 // ------------------------------------------------------------------ pedido e relato
 
@@ -45,6 +45,7 @@ const ME_VERBO = /\bme (lembra|lembre|avisa|avise|mostra|mostre|da|de|ajuda|ajud
 const RELATO_PALAVRAS = new Set(`
 estou esta estao estava estive tava fui foi fomos foram era eram tenho tinha tive sei sabia acho achei penso pensei
 fiquei ficou esqueci lembrei consegui perdi ganhei comprei vi assisti li passei passou chamou disse falou
+sao eh
 `.split(/\s+/).filter(Boolean));
 
 /** Verbo no pretérito (perfeito ou imperfeito) pela terminação, com tamanho para não pegar "vou", "sou", "meu". */
@@ -83,6 +84,12 @@ export function pede(t: Texto): boolean {
   return MODAIS.test(f) || ME_VERBO.test(f) || PERGUNTA_DE_BUSCA.test(f);
 }
 
+/** Pergunta de opinião ou hipótese ("você acha que…", "será que…", "e se…"): conversa, nunca ordem. */
+const OPINIAO = /^(voce|vc|tu)? ?(acha|achas|acredita) (que|q)\b|^(sera|seria) (que|q)\b|^e se\b|^como seria\b|^(eh|e) possivel\b|^existe\b/;
+export function opiniao(t: Texto): boolean {
+  return OPINIAO.test(palavras(t).join(' '));
+}
+
 /** A frase conta alguma coisa (passado, estado, o que tem pela frente)? */
 export function relata(t: Texto): boolean {
   const ws = palavras(t);
@@ -108,6 +115,8 @@ const SO_COM_ANCORA = new Set(['cmd.calar']);
  */
 export function ordemSemPedido(rotulo: string, t: Texto, conf: number): boolean {
   if (soMarcador(t)) return true;
+  // "você acha que dá pra voltar no tempo?" é opinião, não ordem ("dá pra" ali não pede nada)
+  if (opiniao(t)) return true;
   if (SO_COM_ANCORA.has(rotulo) && !temAncora(rotulo, t, true)) return true;
   if (REGISTRO.has(rotulo)) return conf < 0.8 && !temAncora(rotulo, t, true);
   return relata(t) && !pede(t);
@@ -122,11 +131,26 @@ const DE_FORMA = /^(cmd\.|contrato\.|capricho\.)|^(eco|fato|sim|nao|concorda|esp
 const MAX_INTENCOES = 6;
 /** Palavras comuns demais em qualquer conversa para dizer o assunto (mesmo que a gramática use pouco). */
 const MINUSCULAS = new Set(`
-para com uma umas uns que por mais muito voce estou esta minha meu tem isso esse essa aqui agora hoje quero nao sim mim comigo tudo nada
+ela ele elas eles para com uma umas uns que por mais muito voce estou esta minha meu tem isso esse essa aqui agora hoje quero nao sim mim comigo tudo nada
 como qual quando onde quem porque pra sobre tambem ainda so ser ter fazer vai vou foi ficar dele dela seu sua mas dois duas tres quatro mil
 ontem amanha tarde noite manha dia dias semana lado outro outra outros jeito nenhum nenhuma embora indo viu vejo ver vi acabei terminei
 consegui consigo pegar peguei parado parada horrivel bom boa ruim coisa coisas vez vezes sempre nunca depois antes cedo logo
 `.split(/\s+/).filter(Boolean));
+
+/**
+ * A palavra-núcleo de um assunto que a contagem descarta por aparecer em muitas intenções
+ * ("jogo" está em jogar, futebol, atividades...), mas que sozinha já diz o assunto.
+ */
+const NUCLEO: Record<string, string[]> = {
+  'papo.videogame': ['jogo', 'jogos', 'game', 'games', 'fase', 'boss', 'zerei', 'zerar', 'console', 'controle'],
+  'papo.semana': ['sexta', 'sextou', 'segunda', 'domingo', 'semana'],
+  'papo.boba': ['boba', 'bobo', 'bobinha', 'pateta', 'tonta', 'doida', 'doidinha', 'maluca'],
+  'papo.fracasso': ['demitido', 'demitida', 'despedido', 'despedida', 'desempregado', 'desempregada', 'servico'],
+  'papo.filosofia': ['mundo', 'sentido'],
+  'papo.gostademim': ['gosta', 'gostar', 'ama', 'amo', 'amar', 'amor', 'adoro', 'importante', 'favorito'],
+  'papo.corpo': ['dormir', 'dorme', 'comer'],
+  'papo.luto': ['morreu', 'morte', 'faleceu', 'falecimento', 'luto', 'velorio', 'enterro', 'sacrificar', 'resistiu'],
+};
 
 let ancoras: Map<string, Set<string>> | null = null;
 
@@ -148,6 +172,10 @@ export function ancorasDasIntencoes(): Map<string, Set<string>> {
     for (const r of rs) df.set(r, (df.get(r) ?? 0) + 1);
   }
   ancoras = new Map([...porIntencao].map(([k, rs]) => [k, new Set([...rs].filter((r) => (df.get(r) ?? 0) <= MAX_INTENCOES))]));
+  for (const [k, ws] of Object.entries(NUCLEO)) {
+    const a = ancoras.get(k);
+    if (a) for (const w of ws) a.add(radical(w));
+  }
   return ancoras;
 }
 
@@ -159,8 +187,9 @@ export function temAncora(rotulo: string, t: Texto, mesmoDeForma = false): boole
   if (!mesmoDeForma && !deAssunto(rotulo)) return true;
   const a = ancorasDasIntencoes().get(rotulo);
   if (!a?.size) return true;
-  return t.tokens.some((w) => {
-    if (w.startsWith('<') || MINUSCULAS.has(w)) return false;
+  // "sexta-feira" vale como "sexta"
+  return t.tokens.flatMap((w) => (w.includes('-') ? [w, ...w.split('-')] : [w])).some((w) => {
+    if (!w || w.startsWith('<') || MINUSCULAS.has(w)) return false;
     const r = radical(w);
     if (a.has(r)) return true;
     // o radical é leve: "assisti" e "assistir" (assist) têm de se encontrar
@@ -180,10 +209,30 @@ const SOBRE_ELA_OU_VOCE = /\b(voce|vc|tu|te|ti|sua|seu|teu|tua|contigo|anima|eu|
  * Perguntas sobre ela, sobre você ou sobre a conversa não contam.
  */
 export function perguntaDeSaber(t: Texto): string | null {
-  const f = t.tokens.filter((w) => !w.startsWith('<')).join(' ');
+  // "sabe o que é fotossíntese?", "você sabe me dizer quem inventou o rádio?"
+  const f = t.tokens.filter((w) => !w.startsWith('<')).join(' ').replace(/^(?:(?:voce|vc|ce) )?(?:sabe|sabia|conhece|saberia)(?: me (?:dizer|falar|explicar))? (?=o que|como|quem|por que|qual|quantos?|onde|quando)/, '');
   if (SOBRE_ELA_OU_VOCE.test(f)) return null;
   const m = /^(?:o que (?:e|sao|significa|quer dizer)|como (?:funciona|funcionam|surgiu|surgiram|se faz|faz para|nasceu|e feito|e feita)|quem (?:inventou|descobriu|criou|foi|escreveu|pintou|fundou|ganhou|matou)|por que (?:o|a|os|as) .+ (?:e|sao|fica|ficam|tem)|qual (?:e )?(?:a|o) (?:capital|maior|menor|origem|altura|distancia|populacao|formula|significado) d[eaos]+|quantos? .+ tem (?:o|a|os|as|um|uma)|onde fica|quando (?:foi|aconteceu|surgiu|comecou|acabou|nasceu|morreu))\s+(.{2,60})$/.exec(f);
   if (!m) return null;
   const assunto = m[1]!.replace(/^(um|uma|o|a|os|as)\s+/, '').trim();
-  return assunto.length >= 2 && !/^(isso|isto|aquilo|esse|essa|este|esta|ai|la)\b/.test(assunto) ? assunto : null;
+  return assunto.length >= 2 && !/^(isso|isto|aquilo|esse|essa|este|esta|ai|la)\b/.test(assunto) ? comoEscreveu(t, assunto) : null;
+}
+
+/** O trecho como a pessoa escreveu (com acento: "frança", não "franca"), se as palavras batem; senão o normalizado. */
+function comoEscreveu(t: Texto, dobrado: string): string {
+  const ws = t.original.split(/\s+/).map((w) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')).filter(Boolean);
+  const alvo = dobrado.split(' ');
+  for (let i = 0; i + alvo.length <= ws.length; i++) {
+    if (alvo.every((a, k) => dobrar(ws[i + k]!) === a)) return ws.slice(i, i + alvo.length).join(' ').toLowerCase();
+  }
+  return dobrado;
+}
+
+/** "e respiração celular?" logo depois de ela dizer que não sabe: a mesma pergunta, com outro assunto. */
+export function outraPerguntaDeSaber(t: Texto): string | null {
+  if (!/\?\s*$/.test(t.original)) return null;
+  const f = t.tokens.filter((w) => !w.startsWith('<')).join(' ');
+  const m = /^e (?:o |a |os |as |da |do |das |dos |de )?([a-z][a-z ]{1,40})$/.exec(f);
+  if (!m || m[1]!.split(' ').length > 4 || SOBRE_ELA_OU_VOCE.test(f) || /^(voce|vc|eu|ai|agora|entao|ela|ele|isso|o meu|a minha)\b/.test(m[1]!)) return null;
+  return comoEscreveu(t, m[1]!.trim());
 }

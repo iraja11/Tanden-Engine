@@ -5,12 +5,18 @@
  * scripts/anima-cerebro/rede.py; o formato do arquivo é o que aquele script grava.
  *
  *   texto normalizado → tokens (até L-1) + um token global (marcas, tamanho)
+ *   [+ a última fala dela: até Lc tokens, com posições próprias (o contexto)]
  *   cada token → média das linhas de suas características (a palavra e os
  *     pedaços de 3 e 4 letras, por hash: sem vocabulário fixo, então palavra
  *     nova, gíria e erro de digitação ainda caem perto das certas)
  *   + posição aprendida
  *   → N camadas de Transformer (pré-LN: atenção de várias cabeças + FFN GELU)
- *   → LN final → [token global ; média dos outros] → linear → softmax (temperatura calibrada)
+ *   → LN final → [token global ; média dos tokens da mensagem] → linear → softmax (temperatura calibrada)
+ *
+ * O contexto entra na atenção (cada palavra sua vê o que ela disse) mas não na
+ * média: a saída continua sendo sobre a sua mensagem. Sem contexto, a conta é
+ * exatamente a de antes. "prova" depois de "amo. com todo o processador" é
+ * "prova que me ama"; depois de "o que tem pra amanhã?", é a prova da faculdade.
  *
  * Diferente do classificador de bolsa de palavras (classificador.ts), a
  * atenção vê a ordem e o contexto: "não tô bem" ≠ "tô bem", "me lembra" ≠
@@ -48,6 +54,10 @@ export interface Rede {
   lnfg: Float32Array; lnfb: Float32Array;
   /** saída: rotulos × 2d */
   Wc: Float32Array; bc: Float32Array;
+  /** tokens de contexto no máximo (0: esta rede não lê contexto) */
+  Lc: number;
+  /** as posições dos tokens de contexto: Lc × d */
+  posc?: Float32Array;
   /**
    * A cabeça de significado (opcional): leva o [global ; média] ao espaço do
    * modelo de frases que ensinou a rede no treino (o professor). Duas frases
@@ -61,23 +71,42 @@ export interface Rede {
 
 const faixa = (n: number) => (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : n <= 10 ? 10 : 99);
 
+/** As características de uma palavra: ela inteira e os pedaços de 3 e 4 letras. */
+function caracteristicas(w: string): string[] {
+  const f = [`w:${w}`];
+  const g = `<${w}>`;
+  if (w.length >= 3 && w !== '<num>') for (let k = 3; k <= 4; k++) for (let j = 0; j + k <= g.length; j++) f.push(`c:${g.slice(j, j + k)}`);
+  else f.push(`c:${g}`);
+  return f;
+}
+
 /** As características de cada token (o primeiro é o global), como strings. */
 export function tokensDaRede(t: Texto, L: number): string[][] {
   const toks = t.tokens.map(numeroTok).slice(0, L - 1);
-  const out: string[][] = [['g:', ...[...t.marcas].map((m) => `m:${m}`), `n:${faixa(t.tokens.length)}`]];
-  for (const w of toks) {
-    const f = [`w:${w}`];
-    const g = `<${w}>`;
-    if (w.length >= 3 && w !== '<num>') for (let k = 3; k <= 4; k++) for (let j = 0; j + k <= g.length; j++) f.push(`c:${g.slice(j, j + k)}`);
-    else f.push(`c:${g}`);
-    out.push(f);
-  }
-  return out;
+  return [['g:', ...[...t.marcas].map((m) => `m:${m}`), `n:${faixa(t.tokens.length)}`], ...toks.map(caracteristicas)];
 }
 
 /** Os mesmos tokens em índices do hash (o que o treino na GPU recebe). */
 export function idsDaRede(t: Texto, L: number, buckets: number): number[][] {
   return tokensDaRede(t, L).map((f) => [...new Set(f.map((c) => hash32(c) % buckets))]);
+}
+
+/** Tokens da fala dela no contexto (o resto, numa rede com Lc maior, é a mensagem anterior da pessoa). */
+export const CTX_ELA = 16;
+
+/**
+ * O contexto: a última fala dela (os últimos tokens, sem token global: o fim da
+ * fala é onde mora a pergunta) e, se a rede tem lugar (Lc > CTX_ELA), um
+ * separador e o começo da mensagem anterior da pessoa, cada token marcado como
+ * dela ("s:antes"). "ele tinha 12 anos" só é do cachorro com a mensagem de antes.
+ */
+export function idsDoContexto(t: Texto | null, Lc: number, buckets: number, antes?: Texto | null): number[][] {
+  if (Lc <= 0) return [];
+  const ids = (f: string[]) => [...new Set(f.map((c) => hash32(c) % buckets))];
+  const ela = (t?.tokens ?? []).map(numeroTok).slice(-Math.min(Lc, CTX_ELA)).map((w) => ids(caracteristicas(w)));
+  const La = Lc - CTX_ELA - 1;
+  if (La <= 0 || !antes?.tokens.length) return ela;
+  return [...ela, ids(['s:sep']), ...antes.tokens.map(numeroTok).slice(0, La).map((w) => ids([...caracteristicas(w), 's:antes']))];
 }
 
 // ------------------------------------------------------------------ inferência
@@ -122,8 +151,8 @@ function linear(x: Float32Array, n: number, din: number, W: Float32Array, b: Flo
 const C_GELU = Math.sqrt(2 / Math.PI);
 const gelu = (x: number) => 0.5 * x * (1 + Math.tanh(C_GELU * (x + 0.044715 * x * x * x)));
 
-/** O vetor de entrada de cada token. Devolve também quantas características a rede conhecia. */
-function entrada(r: Rede, ids: number[][]): { x: Float32Array; conhecidas: number } {
+/** O vetor de entrada de cada token (os `nm` primeiros são da mensagem; o resto, do contexto). Devolve também quantas características da mensagem a rede conhecia. */
+function entrada(r: Rede, ids: number[][], nm: number): { x: Float32Array; conhecidas: number } {
   const { d } = r;
   const n = ids.length;
   const x = new Float32Array(n * d);
@@ -134,7 +163,7 @@ function entrada(r: Rede, ids: number[][]): { x: Float32Array; conhecidas: numbe
     for (const id of tok) {
       const row = busca(r.emb.idx, id);
       if (row < 0) continue;
-      conhecidas++;
+      if (i < nm) conhecidas++;
       for (let s = 0; s < nsub; s++) {
         const base = (s * 256 + r.emb.codigos[row * nsub + s]!) * r.emb.sub;
         for (let k = 0; k < r.emb.sub; k++) x[o + s * r.emb.sub + k]! += r.emb.centroides[base + k]!;
@@ -142,17 +171,24 @@ function entrada(r: Rede, ids: number[][]): { x: Float32Array; conhecidas: numbe
     }
     // divide pelo total, como no treino: característica desconhecida conta como zero
     const div = tok.length || 1;
-    for (let k = 0; k < d; k++) x[o + k] = x[o + k]! / div + r.pos[i * d + k]!;
+    const pos = i < nm ? r.pos : r.posc!;
+    const po = (i < nm ? i : i - nm) * d;
+    for (let k = 0; k < d; k++) x[o + k] = x[o + k]! / div + pos[po + k]!;
   });
   return { x, conhecidas };
 }
 
-/** Os logits da rede para um texto já normalizado (e o [global ; média] de onde saíram). */
-export function logitsDaRede(r: Rede, t: Texto): { z: Float32Array; conhecidas: number; pool: Float32Array } {
+/**
+ * Os logits da rede para um texto já normalizado (e o [global ; média] de onde
+ * saíram). `ctx`: a última fala dela, se a rede sabe ler contexto.
+ */
+export function logitsDaRede(r: Rede, t: Texto, ctx?: Texto | null, antes?: Texto | null): { z: Float32Array; conhecidas: number; pool: Float32Array } {
   const { d, cabecas: H } = r;
   const ids = idsDaRede(t, r.L, r.buckets);
+  const nm = ids.length;
+  if ((ctx || antes) && r.posc && r.Lc > 0) ids.push(...idsDoContexto(ctx ?? null, r.Lc, r.buckets, antes));
   const n = ids.length;
-  const { x, conhecidas } = entrada(r, ids);
+  const { x, conhecidas } = entrada(r, ids, nm);
   const dh = d / H;
   const esc = 1 / Math.sqrt(dh);
   const h = new Float32Array(n * d);
@@ -191,12 +227,12 @@ export function logitsDaRede(r: Rede, t: Texto): { z: Float32Array; conhecidas: 
     for (let k = 0; k < n * d; k++) x[k]! += f2[k]!;
   }
   for (let i = 0; i < n; i++) layerNorm(x, i * d, d, r.lnfg, r.lnfb, h, i * d);
-  // [global ; média dos tokens] (sem tokens: a média é zero)
+  // [global ; média dos tokens da mensagem] (sem tokens: a média é zero; o contexto fica de fora)
   const pool = new Float32Array(2 * d);
   for (let k = 0; k < d; k++) pool[k] = h[k]!;
-  if (n > 1) {
-    for (let i = 1; i < n; i++) for (let k = 0; k < d; k++) pool[d + k]! += h[i * d + k]!;
-    for (let k = 0; k < d; k++) pool[d + k]! /= n - 1;
+  if (nm > 1) {
+    for (let i = 1; i < nm; i++) for (let k = 0; k < d; k++) pool[d + k]! += h[i * d + k]!;
+    for (let k = 0; k < d; k++) pool[d + k]! /= nm - 1;
   }
   const z = linear(pool, 1, 2 * d, r.Wc, r.bc, r.rotulos.length);
   return { z, conhecidas, pool };
@@ -236,13 +272,13 @@ export function softmaxT(z: Float32Array, T: number): Float32Array {
 }
 
 /** As probabilidades de cada intenção (na ordem de `r.rotulos`). */
-export function probabilidadesDaRede(r: Rede, t: Texto): { p: Float32Array; conhecidas: number } {
-  const { z, conhecidas } = logitsDaRede(r, t);
+export function probabilidadesDaRede(r: Rede, t: Texto, ctx?: Texto | null, antes?: Texto | null): { p: Float32Array; conhecidas: number } {
+  const { z, conhecidas } = logitsDaRede(r, t, ctx, antes);
   return { p: softmaxT(z, r.T), conhecidas };
 }
 
-export function preverComRede(r: Rede, t: Texto, k = 3): Previsao {
-  const { p, conhecidas } = probabilidadesDaRede(r, t);
+export function preverComRede(r: Rede, t: Texto, k = 3, ctx?: Texto | null): Previsao {
+  const { p, conhecidas } = probabilidadesDaRede(r, t, ctx);
   const ordem = [...p.keys()].sort((a, b) => p[b]! - p[a]!);
   const top = ordem.slice(0, k).map((i) => [r.rotulos[i]!, p[i]!] as [string, number]);
   return { rotulo: top[0]![0], p: top[0]![1], top, conhecidas };
@@ -254,6 +290,7 @@ export function preverComRede(r: Rede, t: Texto, k = 3): Previsao {
  * Formato (o que rede.py grava, em base64 no rede.dat.ts):
  *   "ANR1" · u32 tamanho do cabeçalho · cabeçalho JSON (utf-8) · preenchimento até múltiplo de 4 · blocos
  * O cabeçalho lista os blocos na ordem: { nome, tipo: 'f32' | 'u8' | 'i8q' | 'idx', n, linhas? }.
+ * Uma rede que lê contexto tem `Lc` no cabeçalho e o bloco f32 `posc` (Lc × d).
  *   f32  n floats
  *   u8   n bytes
  *   i8q  matriz linhas × (n / linhas) em int8 + uma escala f32 por linha (escalas primeiro)
@@ -263,7 +300,7 @@ export function preverComRede(r: Rede, t: Texto, k = 3): Previsao {
 
 interface Bloco { nome: string; tipo: 'f32' | 'u8' | 'i8q' | 'idx'; n: number; linhas?: number; bytes: number }
 interface Cabecalho {
-  rotulos: string[]; buckets: number; d: number; L: number; cabecas: number; ffn: number; camadas: number; T: number; sub: number;
+  rotulos: string[]; buckets: number; d: number; L: number; cabecas: number; ffn: number; camadas: number; T: number; sub: number; Lc?: number;
   blocos: Bloco[];
 }
 
@@ -332,6 +369,8 @@ export function carregarRede(b64: string): Rede {
     rotulos: cab.rotulos, buckets: cab.buckets, d: cab.d, L: cab.L, cabecas: cab.cabecas, ffn: cab.ffn, T: cab.T,
     emb: { tipo: 'pq', idx, sub: cab.sub, codigos, centroides: f('emb.centroides') },
     pos: f('pos'), camadas, lnfg: f('lnfg'), lnfb: f('lnfb'), Wc: f('Wc'), bc: f('bc'),
+    Lc: blocos.get('posc') instanceof Float32Array ? (cab.Lc ?? 0) : 0,
+    ...(blocos.get('posc') instanceof Float32Array ? { posc: f('posc') } : {}),
     ...(blocos.get('proj') instanceof Float32Array && blocos.get('bproj') instanceof Float32Array
       ? { proj: { W: f('proj'), b: f('bproj'), dim: f('bproj').length } }
       : {}),

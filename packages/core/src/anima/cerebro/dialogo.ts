@@ -107,6 +107,15 @@ export function ultimoDela(mc: MemoriaCerebro, now: number, falou: number, janel
 }
 
 /** A mensagem anterior da pessoa (antes da atual), dentro da janela. */
+/** A última mensagem da pessoa já registrada (antes de registrar a atual), até `janelaMs` atrás. */
+export function ultimaMinha(mc: MemoriaCerebro, now: number, janelaMs = 10 * 60_000): Turno | null {
+  for (let i = mc.dialogo.length - 1; i >= 0; i--) {
+    const t = mc.dialogo[i]!;
+    if (t.de === 'eu') return now - t.em <= janelaMs ? t : null;
+  }
+  return null;
+}
+
 export function mensagemAnterior(mc: MemoriaCerebro, now: number, janelaMs = 10 * 60_000): Turno | null {
   // a mais nova é a mensagem atual (o cérebro registra antes de resolver o seguimento)
   let vistaAtual = false;

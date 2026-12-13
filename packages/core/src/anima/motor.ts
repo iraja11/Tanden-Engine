@@ -98,6 +98,8 @@ export interface AnimaCtx {
   notas?: number;
   /** título da nota aberta agora */
   aberta?: string;
+  /** respondendo a uma mensagem: a linha cabe na conversa? (`cerebro/pertinencia.ts`; sem linha que caiba, vale qualquer uma) */
+  cabe?: (molde: string) => boolean;
 }
 
 /** Botão que aparece no balão, para responder sem abrir a conversa. */
@@ -109,6 +111,8 @@ export interface OpcaoFala {
   pergunta?: { id: string; n: number };
   /** escolha numa cena */
   cena?: { id: string; escolha: string };
+  /** jogada ou escolha de uma atividade: aparece também na conversa (não só no balão) */
+  jogo?: true;
 }
 
 export interface Fala {
@@ -169,7 +173,7 @@ export const gruposDeFalas = (): string[] => Object.keys(banco().falas);
  */
 export function escolher(grupo: string, s: AnimaState, humor: Humor, ctx: AnimaCtx, vars: Vars): Fala | null {
   const linhas = banco().falas[grupo] ?? [];
-  const cands: Array<{ id: string; texto: string; gesto: Gesto; peso: number; molde: string }> = [];
+  let cands: Array<{ id: string; texto: string; gesto: Gesto; peso: number; molde: string }> = [];
   const cap = capitulo(s, ctx.now);
   const cons = s.memoria.cerebro.consciencia;
   linhas.forEach((l, i) => {
@@ -184,6 +188,11 @@ export function escolher(grupo: string, s: AnimaState, humor: Humor, ctx: AnimaC
     cands.push({ id: `${grupo}#${i}`, texto: t, gesto: o.g ?? 'neutro', peso: (o.h ? 3 : 1) * (o.k && o.k > 1 ? 2 : 1) * (o.c ? 2 : 1), molde: o.t });
   });
   if (!cands.length) return null;
+  // a linha que pressupõe outra situação ("doente?" para "meu cachorro morreu") fica de fora, se sobrar alguma
+  if (ctx.cabe) {
+    const cabem = cands.filter((c) => ctx.cabe!(c.molde));
+    if (cabem.length) cands = cabem;
+  }
   const recentes = new Set(s.recentes);
   const novas = cands.filter((c) => !recentes.has(c.id));
   const pool = novas.length ? novas : cands;
@@ -643,7 +652,7 @@ const SECO = /^(ok|okay|k+|hm+|hum+|ah|aham|uhum|sim|nao|s|n|blz|beleza|ta|tá|s
  * `dica.escuta`: o cérebro não achou assunto que se sustente na frase. Ela não chuta:
  * devolve a frase (o espelho) ou pede para continuar (`conversa.escuta`).
  */
-export function responder(estado: AnimaState, msg: string, ctx: AnimaCtx, dica?: { intencao?: Intencao; escuta?: boolean }): Reacao & { intencao: Intencao; aprendeu: Aprendido | null } {
+export function responder(estado: AnimaState, msg: string, ctx: AnimaCtx, dica?: { intencao?: Intencao; escuta?: boolean; segue?: boolean | 'talvez' }): Reacao & { intencao: Intencao; aprendeu: Aprendido | null } {
   const { now } = ctx;
   const regra = intencaoDe(msg);
   // crise nunca é trocada por palpite do modelo
@@ -704,8 +713,13 @@ export function responder(estado: AnimaState, msg: string, ctx: AnimaCtx, dica?:
   let f: Fala | null = null;
   let deuOpiniao = false;
   if (intencao === 'crise') f = tenta('conversa.crise');
+  else if (dica?.segue === true) {
+    // o assunto seguindo ("construí uma casa" depois do jogo): ela acompanha, não abre o assunto de novo
+    const e = espelhar(msg);
+    f = tenta(`seguindo.${intencao}`) ?? (e && e.split(' ').length >= 3 && ctx.rand() < 0.4 ? tenta('conversa.espelho', { ...vars, espelho: e }) : null) ?? tenta('conversa.segue');
+  }
   else if (FORTES.has(intencao)) f = tenta(`conversa.${intencao}`);
-  else if (intencao.startsWith('papo.')) f = papo(intencao, msg, s, ctx, vars, tenta);
+  else if (intencao.startsWith('papo.')) f = (dica?.segue === 'talvez' && ctx.rand() < 0.5 ? tenta(`seguindo.${intencao}`) : null) ?? papo(intencao, msg, s, ctx, vars, tenta);
   if (!f && repetiu) f = tenta('conversa.repetiu');
   if (!f && aprendeu) {
     const vf = { ...vars, ...varsDoFato(aprendeu) };

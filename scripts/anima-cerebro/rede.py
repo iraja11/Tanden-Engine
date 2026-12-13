@@ -39,6 +39,7 @@ import argparse
 import json
 import math
 import os
+import hashlib
 import struct
 import time
 
@@ -50,23 +51,43 @@ import torch.nn.functional as F
 
 # ------------------------------------------------------------------ dados
 
+def ler_stream(caminho):
+    b = open(caminho, "rb").read()
+    n = struct.unpack_from("<I", b, 0)[0]
+    o = 4
+    y = np.frombuffer(b, dtype="<u2", count=n, offset=o).astype(np.int64)
+    o += 2 * n
+    ntok = np.frombuffer(b, dtype=np.uint8, count=n, offset=o).astype(np.int64)
+    o += n
+    tot = int(ntok.sum())
+    nfeat = np.frombuffer(b, dtype=np.uint8, count=tot, offset=o).astype(np.int64)
+    o += tot
+    o = (o + 3) & ~3
+    ids = np.frombuffer(b, dtype="<u4", count=int(nfeat.sum()), offset=o).astype(np.int64)
+    return n, y, ntok, nfeat, ids
+
+
 class Dados:
+    """os exemplos (mensagem) e, se houver <nome>.ctx.bin, o contexto (a última fala dela) e se o rótulo depende dele."""
     def __init__(self, caminho):
-        b = open(caminho, "rb").read()
-        n = struct.unpack_from("<I", b, 0)[0]
-        o = 4
-        self.y = np.frombuffer(b, dtype="<u2", count=n, offset=o).astype(np.int64)
-        o += 2 * n
-        self.ntok = np.frombuffer(b, dtype=np.uint8, count=n, offset=o).astype(np.int64)
-        o += n
-        tot = int(self.ntok.sum())
-        self.nfeat = np.frombuffer(b, dtype=np.uint8, count=tot, offset=o).astype(np.int64)
-        o += tot
-        o = (o + 3) & ~3
-        self.ids = np.frombuffer(b, dtype="<u4", count=int(self.nfeat.sum()), offset=o).astype(np.int64)
+        n, self.y, self.ntok, self.nfeat, self.ids = ler_stream(caminho)
         self.n = n
+        cc = caminho[:-4] + ".ctx.bin"
+        if os.path.exists(cc):
+            nc, self.dep, self.cntok, self.cnfeat, self.cids = ler_stream(cc)
+            assert nc == n, f"{cc}: {nc} contextos para {n} exemplos"
+        else:
+            self.dep = np.zeros(n, dtype=np.int64)
+            self.cntok = np.zeros(n, dtype=np.int64)
+            self.cnfeat = np.zeros(0, dtype=np.int64)
+            self.cids = np.zeros(0, dtype=np.int64)
+        self.indices()
+
+    def indices(self):
         self.tok_ini = np.concatenate([[0], np.cumsum(self.ntok)[:-1]])
         self.feat_ini = np.concatenate([[0], np.cumsum(self.nfeat)[:-1]])
+        self.ctok_ini = np.concatenate([[0], np.cumsum(self.cntok)[:-1]])
+        self.cfeat_ini = np.concatenate([[0], np.cumsum(self.cnfeat)[:-1]])
 
 
 def juntar(a, b, idx_b):
@@ -77,13 +98,20 @@ def juntar(a, b, idx_b):
     toks_b = faixas(b.tok_ini[idx_b], ntok_b)
     nfeat_b = b.nfeat[toks_b]
     ids_b = b.ids[faixas(b.feat_ini[toks_b], nfeat_b)]
+    cntok_b = b.cntok[idx_b]
+    ctoks_b = faixas(b.ctok_ini[idx_b], cntok_b)
+    cnfeat_b = b.cnfeat[ctoks_b]
+    cids_b = b.cids[faixas(b.cfeat_ini[ctoks_b], cnfeat_b)]
     out.y = np.concatenate([a.y, b.y[idx_b]])
     out.ntok = np.concatenate([a.ntok, ntok_b])
     out.nfeat = np.concatenate([a.nfeat, nfeat_b])
     out.ids = np.concatenate([a.ids, ids_b])
+    out.dep = np.concatenate([a.dep, b.dep[idx_b]])
+    out.cntok = np.concatenate([a.cntok, cntok_b])
+    out.cnfeat = np.concatenate([a.cnfeat, cnfeat_b])
+    out.cids = np.concatenate([a.cids, cids_b])
     out.n = a.n + len(idx_b)
-    out.tok_ini = np.concatenate([[0], np.cumsum(out.ntok)[:-1]])
-    out.feat_ini = np.concatenate([[0], np.cumsum(out.nfeat)[:-1]])
+    out.indices()
     return out
 
 
@@ -97,7 +125,8 @@ def faixas(inis, lens):
 
 
 def lote(d, idx, L, dev, gota=0.0, rng=None):
-    """monta (ids, offsets das bolsas, amostra de cada token, posição de cada token, ntok, y)."""
+    """monta (ids, offsets das bolsas, amostra de cada token, posição de cada token, ntok, nctx, y, dep).
+    Os tokens da mensagem ficam nas posições 0..ntok-1; os do contexto, em L..L+nctx-1."""
     ntok = d.ntok[idx]
     toks = faixas(d.tok_ini[idx], ntok)
     amostra = np.repeat(np.arange(len(idx)), ntok)
@@ -110,9 +139,20 @@ def lote(d, idx, L, dev, gota=0.0, rng=None):
         pos = np.arange(len(toks)) - np.repeat(np.concatenate([[0], np.cumsum(ntok)[:-1]]), ntok)
     nf = d.nfeat[toks]
     feats = d.ids[faixas(d.feat_ini[toks], nf)]
-    offs = np.concatenate([[0], np.cumsum(nf)[:-1]])
+    # o contexto
+    nctx = d.cntok[idx]
+    ctoks = faixas(d.ctok_ini[idx], nctx)
+    camostra = np.repeat(np.arange(len(idx)), nctx)
+    cpos = np.arange(len(ctoks)) - np.repeat(np.concatenate([[0], np.cumsum(nctx)[:-1]]), nctx)
+    cnf = d.cnfeat[ctoks]
+    cfeats = d.cids[faixas(d.cfeat_ini[ctoks], cnf)]
+    nf_all = np.concatenate([nf, cnf])
+    feats = np.concatenate([feats, cfeats])
+    offs = np.concatenate([[0], np.cumsum(nf_all)[:-1]])
+    amostra = np.concatenate([amostra, camostra])
+    pos = np.concatenate([pos, L + cpos])
     t = lambda a: torch.from_numpy(np.ascontiguousarray(a)).to(dev)
-    return t(feats), t(offs), t(amostra), t(pos), t(ntok), t(d.y[idx])
+    return t(feats), t(offs), t(amostra), t(pos), t(ntok), t(nctx), t(d.y[idx]), t(d.dep[idx])
 
 
 # ------------------------------------------------------------------ modelo
@@ -142,30 +182,37 @@ class Camada(nn.Module):
 
 
 class Rede(nn.Module):
-    def __init__(self, buckets, d, L, H, ffn, camadas, classes, gota):
+    def __init__(self, buckets, d, L, H, ffn, camadas, classes, gota, Lc=0):
         super().__init__()
-        self.d, self.L = d, L
+        self.d, self.L, self.Lc = d, L, Lc
         self.emb = nn.EmbeddingBag(buckets, d, mode="mean")
         nn.init.normal_(self.emb.weight, std=0.1)
         self.pos = nn.Parameter(torch.randn(L, d) * 0.02)
+        # as posições do contexto (a última fala dela): um conjunto próprio, que também diz "isto é dela"
+        self.posc = nn.Parameter(torch.randn(Lc, d) * 0.02) if Lc > 0 else None
         self.camadas = nn.ModuleList([Camada(d, H, ffn, gota) for _ in range(camadas)])
         self.lnf = nn.LayerNorm(d)
         self.cls = nn.Linear(2 * d, classes)
         self.gota_emb = nn.Dropout(gota)
         self.proj = None
 
-    def forward(self, feats, offs, amostra, pos, ntok, com_pool=False):
+    def forward(self, feats, offs, amostra, pos, ntok, nctx, com_pool=False):
         B = int(ntok.shape[0])
+        Lt = self.L + self.Lc
         tv = self.emb(feats, offs)
-        x = torch.zeros(B, self.L, self.d, device=tv.device, dtype=tv.dtype)
+        x = torch.zeros(B, Lt, self.d, device=tv.device, dtype=tv.dtype)
         x[amostra, pos] = tv
-        mask = torch.arange(self.L, device=tv.device)[None, :] < ntok[:, None]
-        x = self.gota_emb(x + self.pos[None]) * mask[..., None]
+        ar = torch.arange(Lt, device=tv.device)[None, :]
+        msg = ar < ntok[:, None]
+        mask = msg | ((ar >= self.L) & (ar - self.L < nctx[:, None])) if self.Lc > 0 else msg
+        posall = torch.cat([self.pos, self.posc]) if self.Lc > 0 else self.pos
+        x = self.gota_emb(x + posall[None]) * mask[..., None]
         for c in self.camadas:
             x = c(x, mask)
         h = self.lnf(x)
         g = h[:, 0]
-        resto = mask.clone()
+        # a média é só da mensagem: o contexto entra pela atenção
+        resto = msg.clone()
         resto[:, 0] = False
         n = resto.sum(1, keepdim=True).clamp(min=1)
         media = (h * resto[..., None]).sum(1) / n
@@ -182,8 +229,8 @@ def avaliar(rede, d, L, dev, bs=2048):
     with torch.no_grad():
         for i in range(0, d.n, bs):
             idx = np.arange(i, min(d.n, i + bs))
-            f, o, a, p, nt, y = lote(d, idx, L, dev)
-            zs.append(rede(f, o, a, p, nt).float())
+            f, o, a, p, nt, nc, y, _ = lote(d, idx, L, dev)
+            zs.append(rede(f, o, a, p, nt, nc).float())
     rede.train()
     z = torch.cat(zs)
     y = torch.from_numpy(d.y).to(dev)
@@ -192,8 +239,9 @@ def avaliar(rede, d, L, dev, bs=2048):
 
 def epocas(rede, tr, va, re, args, dev, n_ep, lr, so=None, rotulo="treino"):
     params = [p for n, p in rede.named_parameters() if p.requires_grad and (so is None or so(n))]
-    decai = [p for p in params if p.ndim >= 2 and p is not rede.emb.weight and p is not rede.pos]
-    resto = [p for p in params if not (p.ndim >= 2 and p is not rede.emb.weight and p is not rede.pos)]
+    sem_decai = lambda p: p is rede.emb.weight or p is rede.pos or p is rede.posc
+    decai = [p for p in params if p.ndim >= 2 and not sem_decai(p)]
+    resto = [p for p in params if not (p.ndim >= 2 and not sem_decai(p))]
     opt = torch.optim.AdamW([{"params": decai, "weight_decay": 0.01}, {"params": resto, "weight_decay": 0.0}], lr=lr, betas=(0.9, 0.98))
     passos = n_ep * math.ceil(tr.n / args.lote)
     aquece = min(500, passos // 10)
@@ -206,20 +254,23 @@ def epocas(rede, tr, va, re, args, dev, n_ep, lr, so=None, rotulo="treino"):
         tot = 0.0
         for i in range(0, tr.n, args.lote):
             idx = ordem[i : i + args.lote]
-            f, o, a, p, nt, y = lote(tr, idx, args.L, dev, args.gota_token, rng)
+            f, o, a, p, nt, nc, y, dep = lote(tr, idx, args.L, dev, args.gota_token, rng)
             with torch.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=dev.type == "cuda"):
-                z, pool = rede(f, o, a, p, nt, com_pool=True)
+                z, pool = rede(f, o, a, p, nt, nc, com_pool=True)
             perda = F.cross_entropy(z.float(), y, label_smoothing=0.05)
             if prof is not None:
-                # o significado: a frase rotulada e uma frase natural sem rótulo
+                # o significado: a frase rotulada e uma frase natural sem rótulo. Quando o rótulo depende do
+                # contexto ("prova" depois de "amo"), o professor, que só vê a frase, não sabe o significado: fica de fora
                 alvo = prof["treino"][torch.from_numpy(idx).to(dev)].float()
-                perda = perda + args.peso_prof * (1 - F.cosine_similarity(rede.proj(pool.float()), alvo, dim=1)).mean()
+                cos = 1 - F.cosine_similarity(rede.proj(pool.float()), alvo, dim=1)
+                livre = (dep == 0).float()
+                perda = perda + args.peso_prof * (cos * livre).sum() / livre.sum().clamp(min=1)
                 ex = prof["extra"]
                 if ex is not None:
                     ie = rng.integers(0, prof["dados"].n, size=args.lote // 2)
-                    fe, oe, ae, pe, nte, _ = lote(prof["dados"], ie, args.L, dev, args.gota_token, rng)
+                    fe, oe, ae, pe, nte, nce, _, _ = lote(prof["dados"], ie, args.L, dev, args.gota_token, rng)
                     with torch.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=dev.type == "cuda"):
-                        ze, pe_ = rede(fe, oe, ae, pe, nte, com_pool=True)
+                        ze, pe_ = rede(fe, oe, ae, pe, nte, nce, com_pool=True)
                     ie_t = torch.from_numpy(ie).to(dev)
                     perda = perda + args.peso_prof * (1 - F.cosine_similarity(rede.proj(pe_.float()), ex[ie_t].float(), dim=1)).mean()
                     if prof["py"] is not None:
@@ -237,21 +288,24 @@ def epocas(rede, tr, va, re, args, dev, n_ep, lr, so=None, rotulo="treino"):
             tot += perda.item() * len(idx)
         av, _, _ = avaliar(rede, va, args.L, dev)
         ar, _, _ = avaliar(rede, re, args.L, dev)
-        print(f"  {rotulo} {ep + 1}/{n_ep}: perda {tot / tr.n:.4f} · validação {av * 100:.2f}% · reais {ar * 100:.1f}% · {time.time() - t0:.0f} s", flush=True)
+        ac = f" · contexto {avaliar(rede, args.valctx, args.L, dev)[0] * 100:.1f}%" if getattr(args, "valctx", None) is not None else ""
+        print(f"  {rotulo} {ep + 1}/{n_ep}: perda {tot / tr.n:.4f} · validação {av * 100:.2f}% · reais {ar * 100:.1f}%{ac} · {time.time() - t0:.0f} s", flush=True)
 
 
 def professor(args, dev, extra):
     """os vetores de significado do professor para cada frase (em cache na pasta)."""
     nome = args.professor.replace("/", "_")
     def vetores(arq):
-        cache = os.path.join(args.pasta, f"prof_{nome}_{arq}.npy")
+        bruto = open(os.path.join(args.pasta, f"{arq}.txt"), "rb").read()
+        # o cache leva o hash do texto: outra exportação com o mesmo número de frases não reaproveita vetores errados
+        cache = os.path.join(args.pasta, f"prof_{nome}_{arq}_{hashlib.sha1(bruto).hexdigest()[:12]}.npy")
+        textos = bruto.decode("utf-8").split("\n")
         if os.path.exists(cache):
             return np.load(cache)
         from sentence_transformers import SentenceTransformer
         m = SentenceTransformer(args.professor, device=str(dev))
         if dev.type == "cuda":
             m = m.half()
-        textos = open(os.path.join(args.pasta, f"{arq}.txt"), encoding="utf-8").read().split("\n")
         t0 = time.time()
         v = m.encode(textos, batch_size=512, normalize_embeddings=True, convert_to_numpy=True, show_progress_bar=False).astype(np.float16)
         print(f"professor: {len(textos)} frases de {arq} em {time.time() - t0:.0f} s", flush=True)
@@ -261,12 +315,15 @@ def professor(args, dev, extra):
     # cada uso converte só o lote
     t = torch.from_numpy(vetores("treino").astype(np.float16)).to(dev)
     e = torch.from_numpy(vetores("extra").astype(np.float16)).to(dev) if extra is not None else None
-    # o centro de cada intenção no espaço do professor (só a gramática, que é limpa)
+    # o centro de cada intenção no espaço do professor (só a gramática, que é limpa; sem as frases cujo
+    # rótulo vem do contexto: "prova" depois de "amo" não é o significado de papo.gostademim)
     tr_y = torch.from_numpy(args.tr_y).to(dev)
-    C = int(tr_y.max().item()) + 1
+    livre = torch.from_numpy(args.tr_dep == 0).to(dev)
+    C = len(args.rotulos)
     P = torch.zeros(C, t.shape[1], device=dev)
     for i in range(0, t.shape[0], 65536):
-        P.index_add_(0, tr_y[i : i + 65536], t[i : i + 65536].float())
+        k = livre[i : i + 65536]
+        P.index_add_(0, tr_y[i : i + 65536][k], t[i : i + 65536][k].float())
     P = F.normalize(P, dim=1)
     # paráfrases do modelo de linguagem (parafrasear.mjs): fica só a que cai perto do centro da PRÓPRIA
     # intenção (a primeira, ou quase empatada com a primeira e acima do limiar); o resto é rótulo errado
@@ -295,13 +352,35 @@ def professor(args, dev, extra):
         # pseudo-rótulos: o centro de cada intenção no espaço do professor; frase natural perto
         # demais de um centro (e longe do segundo) vira exemplo daquela intenção
         py = torch.full((e.shape[0],), -1, dtype=torch.long, device=dev)
+        # intenções cujo centro é largo demais para pseudo-rótulo: o de papo.outra puxa toda frase com "ela"
+        # ("ela é a minha filha", "minha irmã se porta como uma dama") e ela teria ciúme da mãe
+        fechadas = torch.zeros(C, dtype=torch.bool, device=dev)
+        for r in (x for x in args.sem_pseudo.split(",") if x):
+            if r in args.rotulos:
+                fechadas[args.rotulos.index(r)] = True
         for i in range(0, e.shape[0], 8192):
             sims = e[i : i + 8192].float() @ P.T
             v, k = sims.topk(2, dim=1)
-            ok = (v[:, 0] >= args.pseudo) & (v[:, 0] - v[:, 1] >= args.margem)
+            ok = (v[:, 0] >= args.pseudo) & (v[:, 0] - v[:, 1] >= args.margem) & ~fechadas[k[:, 0]]
             py[i : i + 8192] = torch.where(ok, k[:, 0], torch.full_like(k[:, 0], -1))
-        aceitas = (py >= 0).nonzero().squeeze(1).cpu().numpy()
         textos = open(os.path.join(args.pasta, "extra.txt"), encoding="utf-8").read().split("\n")
+        if args.fora > 0 and "eco" in args.rotulos:
+            # "fora": frase natural longe de TODAS as intenções (nenhum centro passa de --fora) vira eco, o
+            # "não é nada que eu conheça, escuto". Sem isto a rede sempre escolhe alguma intenção, mesmo chutando
+            eco = args.rotulos.index("eco")
+            top1 = torch.empty(e.shape[0], device=dev)
+            for i in range(0, e.shape[0], 8192):
+                top1[i : i + 8192] = (e[i : i + 8192].float() @ P.T).max(1).values
+            q = torch.quantile(top1[torch.randperm(top1.shape[0], device=dev)[:100000]].float(), torch.tensor([0.05, 0.25, 0.5, 0.75, 0.95], device=dev))
+            print("fora: semelhança com a intenção mais perto (quantis 5/25/50/75/95%): " + " ".join(f"{v:.3f}" for v in q.tolist()), flush=True)
+            longe = ((top1 < args.fora) & (py < 0)).nonzero().squeeze(1)
+            longe = longe[torch.randperm(longe.shape[0], device=dev)[: args.fora_max]]
+            py[longe] = eco
+            with open(os.path.join(args.pasta, "fora.txt"), "w", encoding="utf-8") as f:
+                for i in longe[:2000].cpu().numpy():
+                    f.write(f"{top1[i].item():.3f}\t{textos[i]}\n")
+            print(f"fora: {longe.shape[0]} frases longe de tudo (< {args.fora}) viram eco (amostra em fora.txt)", flush=True)
+        aceitas = (py >= 0).nonzero().squeeze(1).cpu().numpy()
         cont = np.bincount(py[py >= 0].cpu().numpy(), minlength=C)
         rot = args.rotulos
         print(f"pseudo-rótulos: {len(aceitas)} de {e.shape[0]} frases (limiar {args.pseudo}, margem {args.margem}); mais comuns: "
@@ -376,23 +455,29 @@ def main():
     ap.add_argument("--margem-para", dest="margem_para", type=float, default=0.04)
     ap.add_argument("--limiar-para", dest="limiar_para", type=float, default=0.45)
     ap.add_argument("--sem-cabeca", dest="sem_cabeca", action="store_true", help="não grava a cabeça de significado (o app perde a memória por significado)")
+    ap.add_argument("--fora", type=float, default=0.0, help="frase natural com semelhança abaixo disto com toda intenção vira eco (0 = desligado; ex.: 0.45)")
+    ap.add_argument("--fora-max", dest="fora_max", type=int, default=20000)
+    ap.add_argument("--sem-pseudo", dest="sem_pseudo", default="papo.outra", help="intenções (separadas por vírgula) que nunca ganham pseudo-rótulo")
     args = ap.parse_args()
     torch.manual_seed(args.semente)
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     meta = json.load(open(os.path.join(args.pasta, "meta.json")))
     args.L = meta["L"]
+    args.Lc = meta.get("Lc", 0)
     tr = Dados(os.path.join(args.pasta, "treino.bin"))
     va = Dados(os.path.join(args.pasta, "val.bin"))
     re = Dados(os.path.join(args.pasta, "reais.bin"))
+    vc = os.path.join(args.pasta, "valctx.bin")
+    args.valctx = Dados(vc) if os.path.exists(vc) and args.Lc > 0 else None
     C = len(meta["rotulos"])
-    print(f"{tr.n} exemplos, {C} intenções, d={args.d}, {args.camadas} camadas × {args.cabecas} cabeças, ffn {args.ffn}, em {dev}", flush=True)
-    rede = Rede(meta["buckets"], args.d, args.L, args.cabecas, args.ffn, args.camadas, C, args.gota).to(dev)
+    print(f"{tr.n} exemplos ({int(tr.dep.sum())} dependem do contexto, {int((tr.cntok > 0).sum())} com contexto), {C} intenções, d={args.d}, {args.camadas} camadas × {args.cabecas} cabeças, ffn {args.ffn}, contexto {args.Lc} tokens, em {dev}", flush=True)
+    rede = Rede(meta["buckets"], args.d, args.L, args.cabecas, args.ffn, args.camadas, C, args.gota, args.Lc).to(dev)
     rede._mascara = None
     args.prof = None
     extra = Dados(os.path.join(args.pasta, "extra.bin")) if os.path.exists(os.path.join(args.pasta, "extra.bin")) else None
     args.para = Dados(os.path.join(args.pasta, "para.bin")) if os.path.exists(os.path.join(args.pasta, "para.bin")) else None
     if args.professor:
-        args.tr_y, args.rotulos = tr.y, meta["rotulos"]
+        args.tr_y, args.tr_dep, args.rotulos = tr.y, tr.dep, meta["rotulos"]
         args.prof = professor(args, dev, extra)
         rede.proj = nn.Linear(2 * args.d, args.prof["treino"].shape[1]).to(dev)
         pv, pk = args.prof["para"]
@@ -411,6 +496,7 @@ def main():
     # 2. corte das linhas
     W = rede.emb.weight.data
     usadas = np.bincount(tr.ids, minlength=meta["buckets"]) > 0
+    usadas |= np.bincount(tr.cids, minlength=meta["buckets"]) > 0
     if args.prof is not None and extra is not None:
         usadas |= np.bincount(extra.ids, minlength=meta["buckets"]) > 0
     norma = W.norm(dim=1).cpu().numpy()
@@ -492,6 +578,8 @@ def main():
     partes.append(cb)
     f32("emb.centroides", cens)
     f32("pos", rede.pos)
+    if rede.posc is not None:
+        f32("posc", rede.posc)
     for i, c in enumerate(rede.camadas):
         p = f"c{i}."
         f32(p + "ln1g", c.ln1.weight); f32(p + "ln1b", c.ln1.bias)
@@ -507,7 +595,7 @@ def main():
         i8q("proj"); f32("bproj", rede.proj.bias)
 
     cab = json.dumps({"rotulos": meta["rotulos"], "buckets": meta["buckets"], "d": args.d, "L": args.L, "cabecas": args.cabecas, "ffn": args.ffn,
-                      "camadas": args.camadas, "T": T, "sub": args.sub, "blocos": blocos}, ensure_ascii=False).encode("utf-8")
+                      "camadas": args.camadas, "T": T, "sub": args.sub, "Lc": args.Lc, "blocos": blocos}, ensure_ascii=False).encode("utf-8")
     out = bytearray(b"ANR1" + struct.pack("<I", len(cab)) + cab)
     for parte in partes:
         out += b"\0" * ((-len(out)) % 4)
@@ -515,6 +603,10 @@ def main():
     open(os.path.join(args.pasta, "rede.bin"), "wb").write(out)
     # paridade: logits (sem temperatura) das primeiras frases da validação
     par = [{"i": i, "z": [round(float(v), 5) for v in z[i].tolist()]} for i in range(0, min(va.n, 40 * 60), 60)]
+    if args.valctx is not None:
+        # e algumas com contexto (o empacotar refaz os quadros com a mesma semente)
+        _, zc, _ = avaliar(rede, args.valctx, args.L, dev)
+        par += [{"i": i, "ctx": True, "z": [round(float(v), 5) for v in zc[i].tolist()]} for i in range(0, args.valctx.n, max(1, args.valctx.n // 30))]
     json.dump(par, open(os.path.join(args.pasta, "paridade.json"), "w"))
     print(f"gravado {os.path.join(args.pasta, 'rede.bin')} ({len(out) / 1024:.0f} KB)", flush=True)
 
