@@ -30,3 +30,6 @@ output/anima-minecraft/LEIA-ME-v2.txt
 # venv do treino da rede da Ânima (PyTorch)
 scripts/anima-cerebro/.venv/
 scripts/anima-cerebro/__pycache__/
+
+# modelo 3D da Ânima: arquivos pesados e recursos de terceiros, só locais (os scripts ficam em scripts/anima-3d)
+output/anima-corpo-inteiro*/
